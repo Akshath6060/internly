@@ -1,0 +1,22 @@
+{
+  "name": "internly-backend",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js",
+    "ai-service": "source ai_service/venv/bin/activate && python ai_service/app.py",
+    "dev": "concurrently \"npm start\" \"npm run ai-service\""
+  },
+  "dependencies": {
+    "axios": "^1.18.1",
+    "cheerio": "^1.2.0",
+    "concurrently": "^9.2.0",
+    "cors": "^2.8.5",
+    "express": "^4.19.2",
+    "mongoose": "^8.12.0",
+    "multer": "^2.0.2",
+    "node-cron": "^3.0.3",
+    "pdf-parse": "^2.4.5"
+  }
+}

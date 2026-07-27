@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Mock Internship Portal</title>
+</head>
+<body>
+  <div id="jobs-container">
+    <!-- Legitimate Listing -->
+    <div class="job-card" data-id="mock-1">
+      <h3 class="role">Software Engineer Intern</h3>
+      <span class="company">Razorpay</span>
+      <span class="location">Bengaluru</span>
+      <span class="mode">Hybrid</span>
+      <span class="stipend">25000</span>
+      <div class="skills">React, JavaScript, CSS, Git</div>
+      <p class="description">Join our core payments product team to design and build simple payments APIs and user flows.</p>
+      <span class="source-url">https://razorpay.com/jobs/se-intern</span>
+      <span class="deadline">20 Aug 2026</span>
+    </div>
+
+    <!-- Legitimate Listing -->
+    <div class="job-card" data-id="mock-2">
+      <h3 class="role">Data Science Intern</h3>
+      <span class="company">Freshworks</span>
+      <span class="location">Chennai</span>
+      <span class="mode">On-site</span>
+      <span class="stipend">22000</span>
+      <div class="skills">Python, SQL, Machine Learning</div>
+      <p class="description">Help us extract insights and build statistical models from large CRM application datasets.</p>
+      <span class="source-url">https://freshworks.com/careers/data-science</span>
+      <span class="deadline">28 Aug 2026</span>
+    </div>
+
+    <!-- Fraudulent Listing - Fee language -->
+    <div class="job-card" data-id="mock-3">
+      <h3 class="role">Web Developer Trainee</h3>
+      <span class="company">BrightSolutions Ltd</span>
+      <span class="location">Remote</span>
+      <span class="mode">Remote</span>
+      <span class="stipend">12000</span>
+      <div class="skills">HTML, CSS, JavaScript</div>
+      <p class="description">We are offering web development internship. Note: Selected candidates must pay a registration fee of INR 1,500 for training and documentation.</p>
+      <span class="source-url">https://brightsolutions.net/internships</span>
+      <span class="deadline">15 Aug 2026</span>
+    </div>
+
+    <!-- Fraudulent Listing - Unverified domain & spam -->
+    <div class="job-card" data-id="mock-4">
+      <h3 class="role">Machine Learning Intern</h3>
+      <span class="company">ScamCorp</span>
+      <span class="location">Remote</span>
+      <span class="mode">Remote</span>
+      <span class="stipend">45000</span>
+      <div class="skills">Python, PyTorch</div>
+      <p class="description">Get rich quick. Earn up to 50k stipend for doing basic tasks. Apply now! Send registration fee first to secure your position.</p>
+      <span class="source-url">http://scamcorp-portal.xyz/apply</span>
+      <span class="deadline">30 Aug 2026</span>
+    </div>
+
+    <!-- Duplicate Listing (Same as Razorpay Software Engineer Intern above) -->
+    <div class="job-card" data-id="mock-5">
+      <h3 class="role">Software Engineer Intern</h3>
+      <span class="company">Razorpay</span>
+      <span class="location">Bengaluru</span>
+      <span class="mode">Hybrid</span>
+      <span class="stipend">25000</span>
+      <div class="skills">React, JavaScript, CSS</div>
+      <p class="description">Join our core payments product team to design and build simple payments APIs and user flows.</p>
+      <span class="source-url">https://razorpay.com/jobs/se-intern</span>
+      <span class="deadline">20 Aug 2026</span>
+    </div>
+  </div>
+</body>
+</html>
