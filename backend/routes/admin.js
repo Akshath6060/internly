@@ -1,11 +1,12 @@
 import { Router } from 'express';
 import { body, param } from 'express-validator';
 import rateLimit from 'express-rate-limit';
+import jwt from 'jsonwebtoken';
 import { AdminAuditLog, Internship, LoginAttempt, ScrapeJob, ScrapeSource, SkillMatch, SkillTaxonomy, User } from '../models.js';
 import { authenticateUser, requireAdmin } from '../middleware/auth.js';
 import { validateRequest } from '../middleware/validate.js';
 import { asyncHandler, created, fail, ok } from '../utils/http.js';
-import { createAccessToken, createRefreshToken, hashToken, refreshCookieOptions, verifyPassword } from '../services/authService.js';
+import { adminRefreshCookie, createAccessToken, createRefreshToken, hashToken, refreshCookieOptions, verifyPassword } from '../services/authService.js';
 import { config } from '../config.js';
 import { runScraper } from '../scrapers/baseScraper.js';
 
@@ -28,8 +29,35 @@ adminRouter.post('/login', adminLoginLimiter, [body('email').isEmail().normalize
   user.refreshTokenHashes.push({ hash: hashToken(refreshToken), expiresAt: new Date(Date.now() + config.refreshDays * 86400000) });
   await user.save();
   await LoginAttempt.create({ emailHash: hashToken(email), roleAttempted: 'admin', success: true, reason: 'success', ipAddress: req.ip, userAgent: req.get('user-agent') });
-  res.cookie('internly_refresh', refreshToken, refreshCookieOptions);
+  res.cookie(adminRefreshCookie, refreshToken, refreshCookieOptions);
   return ok(res, { accessToken: createAccessToken(user), user });
+}));
+
+adminRouter.post('/refresh', asyncHandler(async (req, res) => {
+  const token = req.cookies[adminRefreshCookie];
+  if (!token) return fail(res, 401, 'REFRESH_REQUIRED', 'Your admin session has expired.');
+  try {
+    const payload = jwt.verify(token, config.refreshSecret, { issuer: 'internly-api', audience: 'internly-web' });
+    const user = await User.findById(payload.sub);
+    const tokenHash = hashToken(token);
+    if (!user?.isActive || !['admin', 'super_admin'].includes(user.role) || !user.refreshTokenHashes.some(item => item.hash === tokenHash && item.expiresAt > new Date())) throw new Error();
+    user.refreshTokenHashes = user.refreshTokenHashes.filter(item => item.hash !== tokenHash && item.expiresAt > new Date());
+    const rotated = createRefreshToken(user);
+    user.refreshTokenHashes.push({ hash: hashToken(rotated), expiresAt: new Date(Date.now() + config.refreshDays * 86400000) });
+    await user.save();
+    res.cookie(adminRefreshCookie, rotated, refreshCookieOptions);
+    return ok(res, { accessToken: createAccessToken(user), user });
+  } catch {
+    res.clearCookie(adminRefreshCookie, refreshCookieOptions);
+    return fail(res, 401, 'REFRESH_INVALID', 'Your admin session has expired.');
+  }
+}));
+
+adminRouter.post('/logout', asyncHandler(async (req, res) => {
+  const token = req.cookies[adminRefreshCookie];
+  if (token) await User.updateOne({ 'refreshTokenHashes.hash': hashToken(token) }, { $pull: { refreshTokenHashes: { hash: hashToken(token) } } });
+  res.clearCookie(adminRefreshCookie, refreshCookieOptions);
+  return ok(res, null, 'Admin signed out.');
 }));
 
 adminRouter.use(authenticateUser, requireAdmin);

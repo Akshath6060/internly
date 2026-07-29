@@ -7,7 +7,7 @@ import { config } from '../config.js';
 import { authenticateUser } from '../middleware/auth.js';
 import { validateRequest } from '../middleware/validate.js';
 import { asyncHandler, created, fail, ok } from '../utils/http.js';
-import { createAccessToken, createRefreshToken, hashPassword, hashToken, passwordPattern, refreshCookieOptions, verifyPassword } from '../services/authService.js';
+import { createAccessToken, createRefreshToken, hashPassword, hashToken, passwordPattern, refreshCookieOptions, studentRefreshCookie, verifyPassword } from '../services/authService.js';
 
 export const authRouter = Router();
 const loginRules = [body('email').isEmail().normalizeEmail(), body('password').isString().notEmpty()];
@@ -61,34 +61,34 @@ authRouter.post('/login', loginRules, validateRequest, asyncHandler(async (req, 
   user.refreshTokenHashes.push({ hash: hashToken(refreshToken), expiresAt: new Date(Date.now() + config.refreshDays * 86400000) });
   await user.save();
   await recordAttempt(req, email, true, 'success');
-  res.cookie('internly_refresh', refreshToken, refreshCookieOptions);
+  res.cookie(studentRefreshCookie, refreshToken, refreshCookieOptions);
   return ok(res, { accessToken: createAccessToken(user), user });
 }));
 
 authRouter.post('/refresh', asyncHandler(async (req, res) => {
-  const token = req.cookies.internly_refresh;
+  const token = req.cookies[studentRefreshCookie];
   if (!token) return fail(res, 401, 'REFRESH_REQUIRED', 'Your session has expired.');
   try {
     const payload = jwt.verify(token, config.refreshSecret, { issuer: 'internly-api', audience: 'internly-web' });
     const user = await User.findById(payload.sub);
     const tokenHash = hashToken(token);
-    if (!user?.isActive || !user.refreshTokenHashes.some(item => item.hash === tokenHash && item.expiresAt > new Date())) throw new Error();
+    if (!user?.isActive || user.role !== 'student' || !user.refreshTokenHashes.some(item => item.hash === tokenHash && item.expiresAt > new Date())) throw new Error();
     user.refreshTokenHashes = user.refreshTokenHashes.filter(item => item.hash !== tokenHash && item.expiresAt > new Date());
     const rotated = createRefreshToken(user);
     user.refreshTokenHashes.push({ hash: hashToken(rotated), expiresAt: new Date(Date.now() + config.refreshDays * 86400000) });
     await user.save();
-    res.cookie('internly_refresh', rotated, refreshCookieOptions);
+    res.cookie(studentRefreshCookie, rotated, refreshCookieOptions);
     return ok(res, { accessToken: createAccessToken(user), user });
   } catch {
-    res.clearCookie('internly_refresh', refreshCookieOptions);
+    res.clearCookie(studentRefreshCookie, refreshCookieOptions);
     return fail(res, 401, 'REFRESH_INVALID', 'Your session has expired.');
   }
 }));
 
 authRouter.post('/logout', asyncHandler(async (req, res) => {
-  const token = req.cookies.internly_refresh;
+  const token = req.cookies[studentRefreshCookie];
   if (token) await User.updateOne({ 'refreshTokenHashes.hash': hashToken(token) }, { $pull: { refreshTokenHashes: { hash: hashToken(token) } } });
-  res.clearCookie('internly_refresh', refreshCookieOptions);
+  res.clearCookie(studentRefreshCookie, refreshCookieOptions);
   return ok(res, null, 'Signed out.');
 }));
 

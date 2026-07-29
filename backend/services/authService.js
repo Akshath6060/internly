@@ -25,3 +25,6 @@ export const refreshCookieOptions = {
   httpOnly: true, secure: config.isProduction, sameSite: 'strict',
   maxAge: config.refreshDays * 24 * 60 * 60 * 1000, path: '/api'
 };
+
+export const studentRefreshCookie = 'internly_student_refresh';
+export const adminRefreshCookie = 'internly_admin_refresh';

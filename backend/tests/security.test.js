@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { passwordPattern, hashPassword, verifyPassword } from '../services/authService.js';
+import { adminRefreshCookie, passwordPattern, hashPassword, studentRefreshCookie, verifyPassword } from '../services/authService.js';
 
 test('password policy rejects weak passwords', () => {
   assert.equal(passwordPattern.test('password'), false);
@@ -13,4 +13,8 @@ test('bcrypt hashes and verifies without storing plaintext', async () => {
   assert.notEqual(hash, password);
   assert.equal(await verifyPassword(password, hash), true);
   assert.equal(await verifyPassword('WrongPassword1!', hash), false);
+});
+
+test('student and admin sessions use independent refresh cookies', () => {
+  assert.notEqual(studentRefreshCookie, adminRefreshCookie);
 });
