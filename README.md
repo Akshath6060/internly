@@ -59,9 +59,9 @@ The development scraper scheduler runs inside the backend. Production should mov
 
 ## Environment variables
 
-Backend: `NODE_ENV`, `PORT`, `HOST`, `MONGODB_URI`, `FRONTEND_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_DAYS`, `AI_SERVICE_URL`. Seed-only: `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`.
+Backend: `NODE_ENV`, `PORT`, `HOST`, `MONGODB_URI`, `FRONTEND_URL`, `FRONTEND_URLS`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_DAYS`, `AI_SERVICE_URL`. `FRONTEND_URLS` is a comma-separated CORS allowlist. Seed-only: `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`.
 
-Frontend: `VITE_API_URL`.
+Frontend: `VITE_API_URL` and `VITE_DEV_API_TARGET`. For local development, keep `VITE_API_URL=/api`; Vite proxies it to `VITE_DEV_API_TARGET`, avoiding cross-origin cookie and preflight issues.
 
 AI service: `AI_HOST`, `AI_PORT`, `SPACY_MODEL`, optional `SKILL_TAXONOMY_PATH` and `SENTENCE_TRANSFORMERS_HOME`.
 
