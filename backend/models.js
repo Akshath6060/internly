@@ -1,70 +1,204 @@
 import mongoose from 'mongoose';
 
-const InternshipSchema = new mongoose.Schema({
-  id: { type: Number, unique: true },
-  role: { type: String, required: true },
-  company: { type: String, required: true },
-  initials: String,
-  color: String,
+const { Schema } = mongoose;
+const options = { timestamps: true };
+
+const skillSchema = new Schema({
+  name: { type: String, required: true, trim: true },
+  normalizedName: { type: String, required: true, lowercase: true, trim: true },
+  proficiencyLevel: { type: String, enum: ['beginner', 'intermediate', 'advanced', 'expert'], default: 'beginner' },
+  yearsOfExperience: { type: Number, min: 0, max: 60, default: 0 },
+  source: { type: String, enum: ['manual', 'resume', 'project', 'certification'], default: 'manual' },
+  confidenceScore: { type: Number, min: 0, max: 1, default: 1 }
+}, { _id: false });
+
+const userSchema = new Schema({
+  fullName: { type: String, required: true, trim: true, maxlength: 120 },
+  email: { type: String, required: true, unique: true, lowercase: true, trim: true, index: true },
+  passwordHash: { type: String, required: true, select: false },
+  role: { type: String, enum: ['student', 'admin', 'super_admin'], default: 'student', index: true },
+  phone: { type: String, trim: true },
+  institution: { type: String, trim: true },
+  course: { type: String, trim: true },
+  graduationYear: { type: Number, min: 2000, max: 2200 },
+  profileImage: String,
+  isActive: { type: Boolean, default: true, index: true },
+  emailVerified: { type: Boolean, default: false },
+  lastLoginAt: Date,
+  failedLoginAttempts: { type: Number, default: 0 },
+  accountLockedUntil: Date,
+  refreshTokenHashes: [{ hash: String, expiresAt: Date, createdAt: { type: Date, default: Date.now } }],
+  passwordResetTokenHash: { type: String, select: false },
+  passwordResetExpiresAt: { type: Date, select: false }
+}, options);
+userSchema.set('toJSON', { transform: (_doc, ret) => { delete ret.passwordHash; delete ret.refreshTokenHashes; delete ret.passwordResetTokenHash; return ret; } });
+
+const studentProfileSchema = new Schema({
+  userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, unique: true, index: true },
+  headline: { type: String, trim: true, maxlength: 160 },
+  bio: { type: String, trim: true, maxlength: 2000 },
   location: String,
-  mode: String,
+  skills: [skillSchema],
+  interests: [String],
+  preferredRoles: [String],
+  preferredLocations: [String],
+  preferredWorkModes: [{ type: String, enum: ['remote', 'hybrid', 'onsite'] }],
+  minimumStipend: { type: Number, min: 0, default: 0 },
+  resumeId: { type: Schema.Types.ObjectId, ref: 'Resume' },
+  resumeExtractedSkills: [skillSchema],
+  confirmedSkills: [skillSchema],
+  education: [{ institution: String, course: String, graduationYear: Number }],
+  projects: [{ title: String, description: String, skills: [String], url: String }],
+  certifications: [{ name: String, issuer: String, issuedAt: Date, url: String }],
+  profileCompletion: { type: Number, min: 0, max: 100, default: 0 },
+  recentlyViewedInternships: [{ type: Schema.Types.ObjectId, ref: 'Internship' }]
+}, options);
+
+const resumeSchema = new Schema({
+  userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  originalFileName: { type: String, required: true },
+  storedFileName: { type: String, required: true },
+  fileUrl: String,
+  mimeType: { type: String, enum: ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'], required: true },
+  fileSize: { type: Number, required: true, max: 5 * 1024 * 1024 },
+  extractedText: { type: String, select: false },
+  extractedSkills: [skillSchema],
+  processingStatus: { type: String, enum: ['queued', 'processing', 'completed', 'failed'], default: 'queued' },
+  processingError: String,
+  uploadedAt: { type: Date, default: Date.now }
+}, options);
+
+const verificationSignalSchema = new Schema({
+  code: String, label: String, severity: { type: String, enum: ['positive', 'warning', 'danger'] },
+  scoreImpact: Number, detail: String
+}, { _id: false });
+
+const internshipSchema = new Schema({
+  title: { type: String, required: true, trim: true, index: 'text' },
+  companyName: { type: String, required: true, trim: true, index: 'text' },
+  companyDomain: String,
+  companyWebsite: String,
+  description: { type: String, required: true },
+  responsibilities: [String],
+  requiredSkills: [{ type: String, lowercase: true, trim: true, index: true }],
+  preferredSkills: [{ type: String, lowercase: true, trim: true }],
+  location: { type: String, index: true },
+  workMode: { type: String, enum: ['remote', 'hybrid', 'onsite'], default: 'onsite' },
   duration: String,
-  stipend: Number,
-  stipendLabel: String,
-  domain: String,
-  source: String,
+  stipend: { minimum: Number, maximum: Number },
+  currency: { type: String, default: 'INR' },
+  applicationDeadline: { type: Date, index: true },
+  applicationUrl: { type: String, required: true },
+  sourceName: { type: String, required: true, index: true },
   sourceUrl: String,
-  skills: [String],
-  posted: String,
-  description: String,
-  deadline: String,
-  verified: { type: Boolean, default: true },
-  verification: [String],
-  riskScore: { type: Number, default: 0 }
+  externalId: String,
+  scrapedAt: { type: Date, default: Date.now },
+  publishedAt: Date,
+  lastSeenAt: { type: Date, default: Date.now },
+  contentHash: { type: String, required: true, index: true },
+  verificationStatus: { type: String, enum: ['pending', 'verified', 'flagged', 'rejected', 'expired'], default: 'pending', index: true },
+  verificationScore: { type: Number, min: 0, max: 100, default: 0 },
+  verificationSignals: [verificationSignalSchema],
+  verificationExplanation: String,
+  recommendedAdminAction: String,
+  duplicateOf: { type: Schema.Types.ObjectId, ref: 'Internship' },
+  isActive: { type: Boolean, default: true, index: true }
+}, options);
+internshipSchema.index({ sourceName: 1, externalId: 1 }, { unique: true, sparse: true });
+internshipSchema.index({ companyName: 1, title: 1 });
+
+const scrapeSourceSchema = new Schema({
+  name: { type: String, required: true, unique: true },
+  baseUrl: { type: String, required: true },
+  sourceType: { type: String, enum: ['company_careers', 'public_api', 'rss', 'public_board'], required: true },
+  isEnabled: { type: Boolean, default: false },
+  robotsTxtChecked: { type: Boolean, default: false },
+  robotsTxtAllowed: { type: Boolean, default: false },
+  termsReviewed: { type: Boolean, default: false },
+  requestDelayMs: { type: Number, default: 1500, min: 250 },
+  maxPages: { type: Number, default: 5, min: 1, max: 100 },
+  selectors: { type: Map, of: String, default: {} },
+  headers: { type: Map, of: String, default: {} },
+  adapter: { type: String, default: 'staticHtml' },
+  lastSuccessfulRun: Date,
+  lastFailedRun: Date,
+  failureCount: { type: Number, default: 0 },
+  createdBy: { type: Schema.Types.ObjectId, ref: 'User' }
+}, options);
+
+const scrapeJobSchema = new Schema({
+  sourceId: { type: Schema.Types.ObjectId, ref: 'ScrapeSource', required: true, index: true },
+  status: { type: String, enum: ['queued', 'running', 'completed', 'partially_completed', 'failed'], default: 'queued', index: true },
+  startedAt: Date, completedAt: Date, pagesVisited: { type: Number, default: 0 },
+  itemsFound: { type: Number, default: 0 }, itemsInserted: { type: Number, default: 0 },
+  itemsUpdated: { type: Number, default: 0 }, duplicatesFound: { type: Number, default: 0 },
+  itemsFlagged: { type: Number, default: 0 }, errorMessage: String,
+  logs: [{ at: { type: Date, default: Date.now }, level: String, message: String }],
+  triggeredBy: { type: Schema.Types.ObjectId, ref: 'User' }
+}, { timestamps: { createdAt: true, updatedAt: false } });
+
+const skillMatchSchema = new Schema({
+  userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+  internshipId: { type: Schema.Types.ObjectId, ref: 'Internship', required: true },
+  matchScore: { type: Number, min: 0, max: 100, required: true },
+  exactMatchedSkills: [String], semanticMatchedSkills: [{ studentSkill: String, internshipSkill: String, similarity: Number }],
+  missingSkills: [String], missingPreferredSkills: [String], underdevelopedSkills: [String],
+  explanation: String, modelVersion: String, calculatedAt: { type: Date, default: Date.now }
+}, options);
+skillMatchSchema.index({ userId: 1, internshipId: 1 }, { unique: true });
+
+const roadmapStepSchema = new Schema({
+  order: Number, skill: String, topic: String, description: String, prerequisites: [String],
+  learningResources: [{ title: String, url: String, provider: String, isFree: Boolean }],
+  estimatedHours: Number, miniProject: String,
+  completionStatus: { type: String, enum: ['not_started', 'in_progress', 'completed'], default: 'not_started' }
+}, { _id: true });
+
+const roadmapSchema = new Schema({
+  userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  internshipId: { type: Schema.Types.ObjectId, ref: 'Internship', required: true },
+  targetRole: String, missingSkills: [String], steps: [roadmapStepSchema],
+  estimatedDuration: String, progressPercentage: { type: Number, min: 0, max: 100, default: 0 },
+  status: { type: String, enum: ['active', 'completed', 'archived'], default: 'active' },
+  generatedBy: { type: String, default: 'deterministic-v1' }
+}, options);
+roadmapSchema.index({ userId: 1, internshipId: 1 }, { unique: true });
+
+const savedInternshipSchema = new Schema({
+  userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+  internshipId: { type: Schema.Types.ObjectId, ref: 'Internship', required: true },
+  savedAt: { type: Date, default: Date.now }
+});
+savedInternshipSchema.index({ userId: 1, internshipId: 1 }, { unique: true });
+
+const adminAuditLogSchema = new Schema({
+  adminId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  action: { type: String, required: true }, entityType: String, entityId: Schema.Types.Mixed,
+  previousValue: Schema.Types.Mixed, newValue: Schema.Types.Mixed,
+  ipAddress: String, userAgent: String, createdAt: { type: Date, default: Date.now, index: true }
 });
 
-const FlaggedListingSchema = new mongoose.Schema({
-  id: { type: Number },
-  company: { type: String, required: true },
-  role: { type: String, required: true },
-  location: String,
-  signal: String,
-  risk: String,
-  source: String,
-  requiredSkills: [String]
+const loginAttemptSchema = new Schema({
+  emailHash: String, roleAttempted: String, success: Boolean, reason: String,
+  ipAddress: String, userAgent: String, createdAt: { type: Date, default: Date.now, expires: 60 * 60 * 24 * 90 }
 });
 
-const ScrapeSourceSchema = new mongoose.Schema({
-  id: { type: Number, unique: true },
-  name: { type: String, required: true },
-  type: String,
-  status: String,
-  lastRun: String,
-  listingsFound: { type: Number, default: 0 },
-  targetUrl: String
-});
+const skillTaxonomySchema = new Schema({
+  canonicalName: { type: String, required: true, unique: true, lowercase: true },
+  displayName: { type: String, required: true }, aliases: [String], category: String,
+  prerequisites: [String], learningResources: [{ title: String, url: String, provider: String, isFree: Boolean }],
+  isActive: { type: Boolean, default: true }
+}, options);
 
-const StudentProfileSchema = new mongoose.Schema({
-  id: { type: String, default: 'student-ak' },
-  name: String,
-  skills: [String],
-  resumeFile: String,
-  progress: [Number]
-});
-
-const RoadmapModuleSchema = new mongoose.Schema({
-  id: { type: Number, unique: true },
-  week: String,
-  skill: String,
-  title: String,
-  desc: String,
-  lessons: Number,
-  time: String,
-  resource: String
-});
-
-export const Internship = mongoose.model('Internship', InternshipSchema);
-export const FlaggedListing = mongoose.model('FlaggedListing', FlaggedListingSchema);
-export const ScrapeSource = mongoose.model('ScrapeSource', ScrapeSourceSchema);
-export const StudentProfile = mongoose.model('StudentProfile', StudentProfileSchema);
-export const RoadmapModule = mongoose.model('RoadmapModule', RoadmapModuleSchema);
+export const User = mongoose.model('User', userSchema);
+export const StudentProfile = mongoose.model('StudentProfile', studentProfileSchema);
+export const Resume = mongoose.model('Resume', resumeSchema);
+export const Internship = mongoose.model('Internship', internshipSchema);
+export const ScrapeSource = mongoose.model('ScrapeSource', scrapeSourceSchema);
+export const ScrapeJob = mongoose.model('ScrapeJob', scrapeJobSchema);
+export const SkillMatch = mongoose.model('SkillMatch', skillMatchSchema);
+export const Roadmap = mongoose.model('Roadmap', roadmapSchema);
+export const SavedInternship = mongoose.model('SavedInternship', savedInternshipSchema);
+export const AdminAuditLog = mongoose.model('AdminAuditLog', adminAuditLogSchema);
+export const LoginAttempt = mongoose.model('LoginAttempt', loginAttemptSchema);
+export const SkillTaxonomy = mongoose.model('SkillTaxonomy', skillTaxonomySchema);

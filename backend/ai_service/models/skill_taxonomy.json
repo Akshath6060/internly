@@ -1,0 +1,10 @@
+[
+  {"canonical":"JavaScript","displayName":"JavaScript","aliases":["JS","ECMAScript"],"prerequisites":[],"resources":[{"title":"MDN JavaScript Guide","url":"https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide","provider":"MDN","isFree":true}]},
+  {"canonical":"TypeScript","displayName":"TypeScript","aliases":["TS"],"prerequisites":["JavaScript"],"resources":[{"title":"TypeScript Handbook","url":"https://www.typescriptlang.org/docs/handbook/intro.html","provider":"Microsoft","isFree":true}]},
+  {"canonical":"React","displayName":"React","aliases":["ReactJS","React.js"],"prerequisites":["JavaScript"],"resources":[{"title":"React Learn","url":"https://react.dev/learn","provider":"React","isFree":true}]},
+  {"canonical":"Node.js","displayName":"Node.js","aliases":["NodeJS","Node"],"prerequisites":["JavaScript"],"resources":[{"title":"Node.js Learn","url":"https://nodejs.org/en/learn","provider":"Node.js","isFree":true}]},
+  {"canonical":"MongoDB","displayName":"MongoDB","aliases":["Mongo"],"prerequisites":[],"resources":[{"title":"MongoDB University","url":"https://learn.mongodb.com/","provider":"MongoDB","isFree":true}]},
+  {"canonical":"Python","displayName":"Python","aliases":["Python3"],"prerequisites":[],"resources":[{"title":"Python Tutorial","url":"https://docs.python.org/3/tutorial/","provider":"Python","isFree":true}]},
+  {"canonical":"Machine Learning","displayName":"Machine Learning","aliases":["ML"],"prerequisites":["Python"],"resources":[{"title":"scikit-learn User Guide","url":"https://scikit-learn.org/stable/user_guide.html","provider":"scikit-learn","isFree":true}]},
+  {"canonical":"Amazon EC2","displayName":"Amazon EC2","aliases":["AWS EC2","EC2"],"prerequisites":[],"resources":[{"title":"Amazon EC2 User Guide","url":"https://docs.aws.amazon.com/ec2/","provider":"AWS","isFree":true}]}
+]

@@ -10,6 +10,7 @@ import {
 import './styles.css';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:4000/api';
+let accessToken = null;
 const locations = ['All locations', 'Remote', 'Bengaluru', 'Chennai', 'Mumbai'];
 const domains = ['All roles', 'Development', 'Design', 'Data & AI'];
 const durations = ['Any duration', 'Up to 4 months', '5–6 months'];
@@ -17,19 +18,25 @@ const stipends = ['Any stipend', '₹20k+', '₹25k+'];
 
 async function api(path, options = {}) {
   const response = await fetch(`${API_BASE}${path}`, {
-    headers: options.body instanceof FormData ? undefined : { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    headers: {
+      ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      ...(options.headers || {})
+    },
     ...options
   });
 
   if (!response.ok) {
     const error = await response.json().catch(() => ({ message: 'Request failed' }));
-    throw new Error(error.message || 'Request failed');
+    throw new Error(error.error?.message || error.message || 'Request failed');
   }
 
-  return response.json();
+  const payload = await response.json();
+  return payload.data ?? payload;
 }
 
-function App() {
+function LegacyApp() {
   const [view, setView] = useState('discover');
   const [query, setQuery] = useState('');
   const [location, setLocation] = useState('All locations');
@@ -399,4 +406,157 @@ function Footer({ navigate }) {
   return <footer><div><button className="brand" onClick={() => navigate('discover')}><span className="brand-mark"><Sparkles size={18}/></span>internly<span>.</span></button><p>Good internships. Clear growth.<br/>No guesswork.</p></div><div><b>Platform</b><button onClick={() => navigate('discover')}>Explore roles</button><button onClick={() => navigate('roadmap')}>Skill roadmap</button><button onClick={() => navigate('profile')}>Profile</button></div><div><b>For admins</b><button onClick={() => navigate('admin')}>Admin dashboard</button><button onClick={() => navigate('analytics')}>Analytics</button></div><div className="footer-note"><ShieldCheck/><span>Every role is verified before it reaches you.</span></div><small>© 2026 Internly · Built at St Josephs College Devagiri</small></footer>;
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+function go(path) {
+  window.history.pushState({}, '', path);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+}
+
+function Root() {
+  const [path, setPath] = useState(window.location.pathname);
+  const [session, setSession] = useState({ loading: true, user: null });
+  useEffect(() => {
+    const pop = () => setPath(window.location.pathname);
+    window.addEventListener('popstate', pop);
+    api('/auth/refresh', { method: 'POST' }).then(data => {
+      accessToken = data.accessToken;
+      setSession({ loading: false, user: data.user });
+    }).catch(() => setSession({ loading: false, user: null }));
+    return () => window.removeEventListener('popstate', pop);
+  }, []);
+
+  const onAuthenticated = data => {
+    accessToken = data.accessToken;
+    setSession({ loading: false, user: data.user });
+    go(data.user.role === 'student' ? '/dashboard' : '/admin/dashboard');
+  };
+  const logout = async () => {
+    await api('/auth/logout', { method: 'POST' }).catch(() => {});
+    accessToken = null; setSession({ loading: false, user: null }); go('/login');
+  };
+
+  if (session.loading) return <FullState title="Restoring your session" text="Checking your secure sign-in cookie." />;
+  if (path === '/login') return session.user ? <RedirectForRole user={session.user}/> : <LoginPage onAuthenticated={onAuthenticated}/>;
+  if (path === '/register') return session.user ? <RedirectForRole user={session.user}/> : <RegisterPage/>;
+  if (path === '/admin/login') return session.user ? <RedirectForRole user={session.user}/> : <LoginPage admin onAuthenticated={onAuthenticated}/>;
+  if (path === '/401') return <StatusPage code="401" title="Sign in required" text="Please sign in to continue." action={() => go('/login')}/>;
+  if (path === '/403') return <StatusPage code="403" title="Access denied" text="Your account does not have permission to open this page." action={() => go('/')}/>;
+  if (path === '/dashboard') return <StudentProtectedRoute session={session}><StudentDashboard logout={logout}/></StudentProtectedRoute>;
+  if (path.startsWith('/admin')) return <AdminProtectedRoute session={session}><AdminDashboard logout={logout}/></AdminProtectedRoute>;
+  return <PublicLanding session={session}/>;
+}
+
+function RedirectForRole({ user }) {
+  useEffect(() => go(user.role === 'student' ? '/dashboard' : '/admin/dashboard'), [user]);
+  return <FullState title="Opening your dashboard" text="Your session is ready." />;
+}
+
+function StudentProtectedRoute({ session, children }) {
+  useEffect(() => {
+    if (!session.user) go('/login');
+    else if (session.user.role !== 'student') go('/403');
+  }, [session]);
+  if (!session.user || session.user.role !== 'student') return null;
+  return children;
+}
+
+function AdminProtectedRoute({ session, children }) {
+  useEffect(() => {
+    if (!session.user) go('/admin/login');
+    else if (!['admin', 'super_admin'].includes(session.user.role)) go('/403');
+  }, [session]);
+  if (!session.user || !['admin', 'super_admin'].includes(session.user.role)) return null;
+  return children;
+}
+
+function PublicOnlyRoute({ session, children }) {
+  return session.user ? <RedirectForRole user={session.user}/> : children;
+}
+
+function PublicLanding({ session }) {
+  return <div className="auth-shell landing-shell"><header className="topbar"><button className="brand" onClick={() => go('/')}><span className="brand-mark"><Sparkles size={18}/></span>internly<span>.</span></button><div className="landing-actions">{session.user ? <button className="primary compact" onClick={() => go(session.user.role === 'student' ? '/dashboard' : '/admin/dashboard')}>Dashboard <ArrowRight/></button> : <><button className="text-action" onClick={() => go('/login')}>Sign in</button><button className="primary compact" onClick={() => go('/register')}>Create account <ArrowRight/></button></>}</div></header><section className="hero"><div className="eyebrow"><ShieldCheck size={16}/> Risk-scored opportunities, reviewed with care</div><h1>Good internships.<br/><em>Clear growth.</em></h1><p>Build your verified skill profile, compare it with active opportunities, and follow a practical learning roadmap.</p><div className="hero-cta"><button className="primary" onClick={() => go('/register')}>Get started <ArrowRight/></button><button className="secondary hero-secondary" onClick={() => go('/login')}>I already have an account</button></div><div className="trust-row"><span><b>Human review</b> for uncertain listings</span><span><b>Private profiles</b> scoped to your account</span><span><b>Transparent</b> match formulas</span></div></section></div>;
+}
+
+function LoginPage({ admin = false, onAuthenticated }) {
+  const [form, setForm] = useState({ email: '', password: '', remember: false });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(false);
+  const submit = async event => {
+    event.preventDefault(); setError(''); setBusy(true);
+    try { onAuthenticated(await api(admin ? '/admin/login' : '/auth/login', { method: 'POST', body: JSON.stringify(form) })); }
+    catch (reason) { setError(reason.message); setBusy(false); }
+  };
+  return <AuthLayout admin={admin} title={admin ? 'Admin access' : 'Welcome back.'} subtitle={admin ? 'Restricted access for authorized Internly administrators.' : 'Sign in to see your matches and roadmap.'}>
+    <form className="auth-form" onSubmit={submit} noValidate>
+      {error && <div className="form-error" role="alert"><TriangleAlert/>{error}</div>}
+      <label><span>Email address</span><input type="email" autoComplete="email" required value={form.email} onChange={e => setForm({...form,email:e.target.value})}/></label>
+      <label><span>Password</span><div className="password-field"><input type={show ? 'text' : 'password'} autoComplete="current-password" required value={form.password} onChange={e => setForm({...form,password:e.target.value})}/><button type="button" onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'}><Eye/></button></div></label>
+      {!admin && <div className="form-row"><label className="check-label"><input type="checkbox" checked={form.remember} onChange={e => setForm({...form,remember:e.target.checked})}/> Remember me</label><button type="button" className="text-action" onClick={() => notifyUnavailable(setError)}>Forgot password?</button></div>}
+      {admin && <label><span>Two-factor code <small>optional structure</small></span><input inputMode="numeric" maxLength="8" onChange={e => setForm({...form,twoFactorCode:e.target.value})}/></label>}
+      <button className="primary auth-submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'} <ArrowRight/></button>
+      {!admin && <p className="auth-switch">New to Internly? <button type="button" onClick={() => go('/register')}>Create your account</button></p>}
+    </form>
+  </AuthLayout>;
+}
+
+const notifyUnavailable = setter => setter('Password reset requests are accepted by the API; connect an email provider to deliver reset links.');
+
+function RegisterPage() {
+  const currentYear = new Date().getFullYear();
+  const [form, setForm] = useState({ fullName:'',email:'',password:'',confirmPassword:'',institution:'',course:'',graduationYear:currentYear+1,phone:'',acceptTerms:false });
+  const [error,setError] = useState(''); const [busy,setBusy] = useState(false); const [show,setShow] = useState(false);
+  const change = event => setForm({...form,[event.target.name]:event.target.type === 'checkbox' ? event.target.checked : event.target.value});
+  const submit = async event => {
+    event.preventDefault(); setError('');
+    if (form.password !== form.confirmPassword) return setError('Passwords do not match.');
+    if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/.test(form.password)) return setError('Use 8+ characters with uppercase, lowercase, number, and special character.');
+    setBusy(true);
+    try { await api('/auth/register',{method:'POST',body:JSON.stringify({...form,acceptTerms:String(form.acceptTerms)})}); go('/login'); }
+    catch(reason){ setError(reason.message); setBusy(false); }
+  };
+  return <AuthLayout title="Start with your strengths." subtitle="Create your private student profile in a minute."><form className="auth-form register-form" onSubmit={submit}>
+    {error && <div className="form-error" role="alert"><TriangleAlert/>{error}</div>}
+    <div className="field-grid"><label><span>Full name</span><input name="fullName" required minLength="2" value={form.fullName} onChange={change}/></label><label><span>Email address</span><input name="email" type="email" required value={form.email} onChange={change}/></label></div>
+    <div className="field-grid"><label><span>Password</span><div className="password-field"><input name="password" type={show?'text':'password'} required value={form.password} onChange={change}/><button type="button" onClick={()=>setShow(!show)} aria-label="Toggle password visibility"><Eye/></button></div></label><label><span>Confirm password</span><input name="confirmPassword" type={show?'text':'password'} required value={form.confirmPassword} onChange={change}/></label></div>
+    <div className="password-hint">8+ characters · uppercase · lowercase · number · special character</div>
+    <div className="field-grid"><label><span>College or institution</span><input name="institution" required value={form.institution} onChange={change}/></label><label><span>Course</span><input name="course" required value={form.course} onChange={change}/></label></div>
+    <div className="field-grid"><label><span>Graduation year</span><input name="graduationYear" type="number" min={currentYear-10} max={currentYear+12} required value={form.graduationYear} onChange={change}/></label><label><span>Phone <small>optional</small></span><input name="phone" type="tel" value={form.phone} onChange={change}/></label></div>
+    <label className="check-label terms"><input name="acceptTerms" type="checkbox" required checked={form.acceptTerms} onChange={change}/> I accept the terms and privacy policy.</label>
+    <button className="primary auth-submit" disabled={busy}>{busy?'Creating account…':'Create student account'} <ArrowRight/></button><p className="auth-switch">Already registered? <button type="button" onClick={()=>go('/login')}>Sign in</button></p>
+  </form></AuthLayout>;
+}
+
+function AuthLayout({ title, subtitle, children, admin }) {
+  return <div className="auth-shell"><button className="brand auth-brand" onClick={()=>go('/')}><span className="brand-mark"><Sparkles size={18}/></span>internly<span>.</span></button><main className="auth-main"><section className="auth-card"><div className="auth-kicker">{admin?<><ShieldCheck/> ADMIN PORTAL</>:<><Sparkles/> STUDENT ACCESS</>}</div><h1>{title}</h1><p>{subtitle}</p>{children}</section><aside className="auth-aside"><ShieldCheck/><h2>{admin?'Protected operations.':'Your progress, protected.'}</h2><p>{admin?'Admin actions are role-checked, rate-limited, and recorded in an audit trail.':'Refresh tokens stay in secure HTTP-only cookies. Your profile and saved opportunities are scoped to your account.'}</p><div><span><Check/> Secure password hashing</span><span><Check/> Account-level data isolation</span><span><Check/> Transparent verification signals</span></div></aside></main></div>;
+}
+
+function StudentDashboard({ logout }) {
+  const [data,setData]=useState(null); const [error,setError]=useState(''); const [uploading,setUploading]=useState(false);
+  useEffect(()=>{api('/student/dashboard').then(setData).catch(reason=>setError(reason.message));},[]);
+  const upload = async event => {
+    const file = event.target.files?.[0]; if (!file) return;
+    setUploading(true); setError('');
+    const body = new FormData(); body.append('resume', file);
+    try { await api('/student/resume', { method:'POST', body }); setData(await api('/student/dashboard')); }
+    catch(reason){ setError(reason.message); }
+    finally { setUploading(false); }
+  };
+  if(error)return <DashboardShell title="Student dashboard" logout={logout}><FullState title="Couldn’t load your dashboard" text={error}/></DashboardShell>;
+  if(!data)return <DashboardShell title="Student dashboard" logout={logout}><FullState title="Preparing your dashboard" text="Loading your profile, matches, and roadmap."/></DashboardShell>;
+  const profile=data.profile||{}, skills=profile.skills||[];
+  return <DashboardShell title={`Welcome, ${data.user.fullName.split(' ')[0]}.`} logout={logout}><div className="dashboard-head"><div><span className="kicker">YOUR INTERNSHIP HQ</span><h1>Build the profile that gets you hired.</h1><p>Your recommendations use confirmed skills and active, reviewed listings.</p></div><div className="completion-card"><b>{profile.profileCompletion||0}%</b><span>profile complete</span><div><i style={{width:`${profile.profileCompletion||0}%`}}/></div></div></div><div className="dashboard-grid"><section className="panel dashboard-profile"><div className="panel-head"><div><h2>Profile summary</h2><p>{data.user.course} · {data.user.institution}</p></div></div><h3>{profile.headline||'Add a headline that shows your direction.'}</h3><div className="skill-row">{skills.length?skills.map(skill=><span key={skill.normalizedName||skill.name}>{skill.name}</span>):<p className="muted-copy">No confirmed skills yet.</p>}</div><label className="resume-quick"><input type="file" accept=".pdf,.docx" onChange={upload}/><Upload/> {uploading?'Analyzing resume…':'Upload PDF or DOCX resume'}</label></section><MetricPanel icon={<Sparkles/>} title="Recommended internships" items={data.recommendedInternships} empty="Calculate a match on an internship to see recommendations."/><MetricPanel icon={<Bookmark/>} title="Saved internships" items={data.savedInternships} empty="You haven’t saved an internship yet."/><MetricPanel icon={<Route/>} title="Learning roadmaps" items={data.roadmaps} empty="Generate a roadmap after calculating a skill match."/></div></DashboardShell>;
+}
+
+function MetricPanel({icon,title,items=[],empty}) { return <section className="panel metric-panel"><div className="panel-head"><div><h2>{title}</h2></div>{icon}</div>{items.length?items.map((item,index)=><div className="dashboard-item" key={item._id||index}><b>{item.internshipId?.title||item.targetRole||'Internship'}</b><span>{item.matchScore!==undefined?`${item.matchScore}% match`:item.internshipId?.companyName||`${item.progressPercentage||0}% complete`}</span></div>):<p className="muted-copy">{empty}</p>}</section>; }
+
+function AdminDashboard({ logout }) {
+  const [data,setData]=useState(null); const [error,setError]=useState('');
+  useEffect(()=>{api('/admin/dashboard').then(setData).catch(reason=>setError(reason.message));},[]);
+  return <DashboardShell title="Admin control center" admin logout={logout}>{error?<FullState title="Couldn’t load admin metrics" text={error}/>:!data?<FullState title="Loading system metrics" text="Checking users, listings, and scraper jobs."/>:<><div className="dashboard-head"><div><span className="kicker">ADMIN DASHBOARD</span><h1>Platform health at a glance.</h1><p>All moderation actions are protected and audited.</p></div></div><div className="admin-metric-grid">{Object.entries(data.metrics).map(([key,value])=><div className="stat" key={key}><div><b>{value}{key==='scrapingSuccessRate'?'%':''}</b><span>{key.replace(/([A-Z])/g,' $1')}</span></div></div>)}</div><div className="dashboard-grid"><MetricPanel icon={<TrendingUp/>} title="Most requested skills" items={data.mostRequestedSkills?.map(item=>({_id:item._id,targetRole:item._id,progressPercentage:item.count}))} empty="No verified listings yet."/><MetricPanel icon={<TriangleAlert/>} title="Common skill gaps" items={data.commonSkillGaps?.map(item=>({_id:item._id,targetRole:item._id,progressPercentage:item.count}))} empty="No match calculations yet."/></div></>}</DashboardShell>;
+}
+
+function DashboardShell({title,logout,admin,children}) { return <div className={admin?'app admin-mode':'app'}><header className="topbar"><button className="brand" onClick={()=>go('/')}><span className="brand-mark"><Sparkles size={18}/></span>internly<span>.</span></button><nav className="nav dashboard-nav"><span>{title}</span></nav><div className="header-actions"><button className="text-action" onClick={logout}>Sign out</button></div></header><main className="page dashboard-page">{children}</main></div>; }
+function FullState({title,text}) { return <div className="full-state"><RefreshCw/><h2>{title}</h2><p>{text}</p></div>; }
+function StatusPage({code,title,text,action}) { return <div className="status-page"><b>{code}</b><h1>{title}</h1><p>{text}</p><button className="primary" onClick={action}>Go back <ArrowRight/></button></div>; }
+
+createRoot(document.getElementById('root')).render(<Root />);

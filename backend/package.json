@@ -6,17 +6,30 @@
   "scripts": {
     "start": "node index.js",
     "ai-service": "source ai_service/venv/bin/activate && python ai_service/app.py",
-    "dev": "concurrently \"npm start\" \"npm run ai-service\""
+    "dev": "concurrently \"npm start\" \"npm run ai-service\"",
+    "seed:admin": "node scripts/seedAdmin.js",
+    "seed:skills": "node scripts/seedSkills.js",
+    "seed:sources": "node scripts/seedScrapeSources.js",
+    "test": "node --test tests/**/*.test.js"
   },
   "dependencies": {
     "axios": "^1.18.1",
+    "bcrypt": "^6.0.0",
     "cheerio": "^1.2.0",
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^16.5.0",
     "concurrently": "^9.2.0",
     "cors": "^2.8.5",
     "express": "^4.19.2",
+    "express-mongo-sanitize": "^2.2.0",
+    "express-rate-limit": "^7.5.0",
+    "express-validator": "^7.2.1",
+    "helmet": "^8.1.0",
+    "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.12.0",
     "multer": "^2.0.2",
-    "node-cron": "^3.0.3",
-    "pdf-parse": "^2.4.5"
+    "node-cron": "^4.2.1",
+    "pdf-parse": "^2.4.5",
+    "mammoth": "^1.9.0"
   }
 }
