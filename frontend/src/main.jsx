@@ -11,7 +11,9 @@ import './styles.css';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:4000/api';
 const locations = ['All locations', 'Remote', 'Bengaluru', 'Chennai', 'Mumbai'];
-const domains = ['All roles', 'Development', 'Design', 'Data & AI', 'Remote'];
+const domains = ['All roles', 'Development', 'Design', 'Data & AI'];
+const durations = ['Any duration', 'Up to 4 months', '5–6 months'];
+const stipends = ['Any stipend', '₹20k+', '₹25k+'];
 
 async function api(path, options = {}) {
   const response = await fetch(`${API_BASE}${path}`, {
@@ -32,6 +34,9 @@ function App() {
   const [query, setQuery] = useState('');
   const [location, setLocation] = useState('All locations');
   const [domain, setDomain] = useState('All roles');
+  const [duration, setDuration] = useState('Any duration');
+  const [stipend, setStipend] = useState('Any stipend');
+  const [skill, setSkill] = useState('');
   const [internships, setInternships] = useState([]);
   const [profile, setProfile] = useState({ skills: [] });
   const [saved, setSaved] = useState([2]);
@@ -53,7 +58,7 @@ function App() {
 
   useEffect(() => {
     setLoadingListings(true);
-    const params = new URLSearchParams({ query, location, domain });
+    const params = new URLSearchParams({ query, location, domain, duration, stipend, skill });
     api(`/internships?${params}`)
       .then(setInternships)
       .catch(() => {
@@ -61,7 +66,7 @@ function App() {
         setStatus('offline');
       })
       .finally(() => setLoadingListings(false));
-  }, [query, location, domain]);
+  }, [query, location, domain, duration, stipend, skill]);
 
   const notify = message => {
     setToast(message);
@@ -87,7 +92,7 @@ function App() {
     <div className={`app ${isAdmin ? 'admin-mode' : ''}`}>
       <Header view={view} navigate={navigate} mobile={mobile} setMobile={setMobile} status={status} />
       <main>
-        {view === 'discover' && <Discover query={query} setQuery={setQuery} location={location} setLocation={setLocation} domain={domain} setDomain={setDomain} internships={internships} loading={loadingListings} saved={saved} toggleSave={toggleSave} setSelected={setSelected} navigate={navigate} />}
+        {view === 'discover' && <Discover query={query} setQuery={setQuery} location={location} setLocation={setLocation} domain={domain} setDomain={setDomain} duration={duration} setDuration={setDuration} stipend={stipend} setStipend={setStipend} skill={skill} setSkill={setSkill} internships={internships} loading={loadingListings} saved={saved} toggleSave={toggleSave} setSelected={setSelected} navigate={navigate} />}
         {view === 'saved' && <Listings title="Saved internships" subtitle="The roles you want to come back to." items={savedItems} saved={saved} toggleSave={toggleSave} setSelected={setSelected} empty="No saved internships yet." />}
         {view === 'profile' && <Profile profile={profile} setProfile={setProfile} saveProfile={saveProfile} notify={notify} />}
         {view === 'roadmap' && <Roadmap notify={notify} />}
@@ -133,7 +138,17 @@ function NavButton({ children, active, onClick }) {
   return <button className={active ? 'nav-link active' : 'nav-link'} onClick={onClick}>{children}</button>;
 }
 
-function Discover({ query, setQuery, location, setLocation, domain, setDomain, internships, loading, saved, toggleSave, setSelected, navigate }) {
+function Discover({ query, setQuery, location, setLocation, domain, setDomain, duration, setDuration, stipend, setStipend, skill, setSkill, internships, loading, saved, toggleSave, setSelected, navigate }) {
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const activeFilterCount = [location !== 'All locations', domain !== 'All roles', duration !== 'Any duration', stipend !== 'Any stipend', Boolean(skill.trim())].filter(Boolean).length;
+  const clearFilters = () => {
+    setLocation('All locations');
+    setDomain('All roles');
+    setDuration('Any duration');
+    setStipend('Any stipend');
+    setSkill('');
+  };
+
   return <>
     <section className="hero">
       <div className="eyebrow"><ShieldCheck size={16}/> Every opportunity is human-verified</div>
@@ -151,11 +166,19 @@ function Discover({ query, setQuery, location, setLocation, domain, setDomain, i
     <section className="content-section" id="openings">
       <div className="section-head">
         <div><span className="kicker">CURATED FOR YOU</span><h2>Fresh opportunities</h2><p>Verified roles matched against your current skill profile.</p></div>
-        <button className="filter-btn"><SlidersHorizontal size={17}/> Filters <span>3</span></button>
+        <button className="filter-btn" onClick={() => setFiltersOpen(open => !open)} aria-expanded={filtersOpen}><SlidersHorizontal size={17}/> Filters {activeFilterCount > 0 && <span>{activeFilterCount}</span>}</button>
       </div>
       <div className="filter-chips">
         {domains.map(item => <button key={item} onClick={() => setDomain(item)} className={domain === item ? 'chip active' : 'chip'}>{item}</button>)}
       </div>
+      {filtersOpen && <div className="advanced-filters">
+        <label><span>Location</span><select value={location} onChange={e => setLocation(e.target.value)}>{locations.map(item => <option key={item}>{item}</option>)}</select></label>
+        <label><span>Duration</span><select value={duration} onChange={e => setDuration(e.target.value)}>{durations.map(item => <option key={item}>{item}</option>)}</select></label>
+        <label><span>Minimum stipend</span><select value={stipend} onChange={e => setStipend(e.target.value)}>{stipends.map(item => <option key={item}>{item}</option>)}</select></label>
+        <label><span>Required skill</span><input value={skill} onChange={e => setSkill(e.target.value)} placeholder="e.g. React"/></label>
+        <button onClick={clearFilters} disabled={!activeFilterCount}>Clear all</button>
+      </div>}
+      <div className="results-summary"><span><ShieldCheck size={15}/>{loading ? 'Checking verified opportunities…' : `${internships.length} verified ${internships.length === 1 ? 'opportunity' : 'opportunities'}`}</span>{activeFilterCount > 0 && <button onClick={clearFilters}>Clear filters <X size={13}/></button>}</div>
       <div className="listing-layout">
         <div className="cards">
           {loading && <div className="empty"><Server size={28}/><h3>Loading verified roles</h3><p>Fetching listings and match scores from the API.</p></div>}
@@ -226,7 +249,7 @@ function Detail({ internship: i, skills, saved, toggleSave, close, navigate, not
         </div>
         <div className="deadline"><Clock3/> Applications close <b>{i.deadline}</b></div>
       </div>
-      <div className="detail-actions"><button className="secondary" onClick={() => toggleSave(i.id)}><Bookmark/> {saved.includes(i.id) ? 'Saved' : 'Save role'}</button><button className="primary" onClick={() => notify('Application link opened')} >Apply on company site <ExternalLink/></button></div>
+      <div className="detail-actions"><button className="secondary" onClick={() => toggleSave(i.id)}><Bookmark/> {saved.includes(i.id) ? 'Saved' : 'Save role'}</button><a className="primary apply-link" href={i.sourceUrl} target="_blank" rel="noreferrer" onClick={() => notify('Opening verified source')}>Apply on company site <ExternalLink/></a></div>
       {i.missingSkills.length > 0 && <button className="roadmap-link" onClick={() => {close(); navigate('roadmap');}}>View your skill roadmap <ArrowRight/></button>}
     </div>
   </div>;

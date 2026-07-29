@@ -149,10 +149,12 @@ app.get('/api/health', (_req, res) => {
 
 app.get('/api/internships', async (req, res) => {
   try {
-    const { query = '', location = 'All locations', domain = 'All roles', skill = '' } = req.query;
+    const { query = '', location = 'All locations', domain = 'All roles', duration = 'Any duration', stipend = 'Any stipend', skill = '' } = req.query;
     const q = String(query).trim().toLowerCase();
     const selectedLocation = String(location);
     const selectedDomain = String(domain);
+    const selectedDuration = String(duration);
+    const selectedStipend = String(stipend);
     const selectedSkill = String(skill).trim().toLowerCase();
 
     // Query active verified listings
@@ -167,8 +169,18 @@ app.get('/api/internships', async (req, res) => {
     if (selectedSkill) {
       dbQuery.skills = { $regex: selectedSkill, $options: 'i' };
     }
+    if (selectedStipend !== 'Any stipend') {
+      dbQuery.stipend = { $gte: selectedStipend === '₹25k+' ? 25000 : 20000 };
+    }
 
     let results = await Internship.find(dbQuery);
+
+    if (selectedDuration !== 'Any duration') {
+      results = results.filter(item => {
+        const months = Number.parseInt(item.duration, 10);
+        return selectedDuration === 'Up to 4 months' ? months <= 4 : months >= 5 && months <= 6;
+      });
+    }
 
     if (q) {
       results = results.filter(item => 
