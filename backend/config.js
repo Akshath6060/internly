@@ -21,5 +21,18 @@ export const config = {
   accessTtl: process.env.ACCESS_TOKEN_TTL || '15m',
   refreshDays: Number(process.env.REFRESH_TOKEN_DAYS || 7),
   aiServiceUrl: process.env.AI_SERVICE_URL || 'http://127.0.0.1:5000/api',
-  isProduction: process.env.NODE_ENV === 'production'
+  isProduction: process.env.NODE_ENV === 'production',
+  redis: {
+    host: process.env.REDIS_HOST || '127.0.0.1',
+    port: Number(process.env.REDIS_PORT || 6379),
+    password: process.env.REDIS_PASSWORD || undefined,
+    tls: process.env.REDIS_TLS === 'true'
+  },
+  scraper: {
+    userAgent: process.env.SCRAPER_USER_AGENT || 'InternlyAcademicProject/1.0',
+    requestTimeoutMs: Number(process.env.SCRAPER_REQUEST_TIMEOUT_MS || 15000),
+    defaultDelayMs: Number(process.env.SCRAPER_DEFAULT_DELAY_MS || 2000),
+    maxPages: Number(process.env.SCRAPER_MAX_PAGES || 10),
+    maxConcurrentJobs: Number(process.env.SCRAPER_MAX_CONCURRENT_JOBS || 2)
+  }
 };

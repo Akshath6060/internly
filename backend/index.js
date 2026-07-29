@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import mongoose from 'mongoose';
 import cookieParser from 'cookie-parser';
@@ -10,6 +12,7 @@ import { authRouter } from './routes/auth.js';
 import { studentRouter } from './routes/student.js';
 import { internshipsRouter } from './routes/internships.js';
 import { adminRouter } from './routes/admin.js';
+import { adminScraperRouter } from './routes/adminScraperRoutes.js';
 import { startDevelopmentScheduler } from './scrapers/scheduler/index.js';
 import { fail } from './utils/http.js';
 
@@ -30,10 +33,14 @@ app.use(mongoSanitize({ replaceWith: '_' }));
 app.use('/api', rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: true, legacyHeaders: false }));
 
 app.get('/api/health', (_req, res) => res.json({ success: true, data: { service: 'Internly API', status: 'healthy', timestamp: new Date().toISOString() } }));
+// Self-hosted static fixture used only as a locally-owned, permitted scrape target for
+// development/demo purposes - never a substitute for scraping a real third-party site.
+app.use('/mock', express.static(path.join(path.dirname(fileURLToPath(import.meta.url)), 'mock_pages')));
 app.use('/api/auth', authRouter);
 app.use('/api/student', studentRouter);
 app.use('/api/internships', internshipsRouter);
 app.use('/api/admin', adminRouter);
+app.use('/api/admin', adminScraperRouter);
 app.use((_req, res) => fail(res, 404, 'ROUTE_NOT_FOUND', 'The requested API route does not exist.'));
 app.use((error, _req, res, _next) => {
   console.error(error);

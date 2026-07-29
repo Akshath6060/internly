@@ -7,7 +7,8 @@ const sources = [
     name: 'Example approved company careers source', baseUrl: 'https://example.com/careers',
     sourceType: 'company_careers', isEnabled: false, robotsTxtChecked: false,
     robotsTxtAllowed: false, termsReviewed: false, requestDelayMs: 2000, maxPages: 3,
-    adapter: 'staticHtml', selectors: { card: '.job-card', title: '.job-title', company: '.company', location: '.location', workMode: '.work-mode', duration: '.duration', stipend: '.stipend', description: '.description', skills: '.skills', applicationUrl: 'a.apply', deadline: '.deadline' }
+    adapter: 'static_html', pagination: { type: 'none', maxPages: 3 },
+    selectors: { card: '.job-card', title: '.job-title', company: '.company', location: '.location', workMode: '.work-mode', duration: '.duration', stipend: '.stipend', description: '.description', skills: '.skills', applicationUrl: 'a.apply', deadline: '.deadline' }
   }
 ];
 await mongoose.connect(config.mongoUri);

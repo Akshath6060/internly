@@ -25,8 +25,11 @@ async function api(path, options = {}) {
   });
 
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ message: 'Request failed' }));
-    throw new Error(error.error?.message || error.message || 'Request failed');
+    const body = await response.json().catch(() => ({ message: 'Request failed' }));
+    const error = new Error(body.error?.message || body.message || 'Request failed');
+    error.status = response.status;
+    error.data = body.data ?? body.error?.details;
+    throw error;
   }
 
   const payload = await response.json();
@@ -325,7 +328,7 @@ function Root() {
   if (path.startsWith('/internships/')) return <StudentProtectedRoute session={session}><DashboardShell title="Internship" logout={logout}><InternshipDetailPage id={path.split('/')[2]}/></DashboardShell></StudentProtectedRoute>;
   if (path.startsWith('/roadmap/')) return <StudentProtectedRoute session={session}><DashboardShell title="Roadmap" logout={logout}><RoadmapViewPage internshipId={path.split('/')[2]}/></DashboardShell></StudentProtectedRoute>;
   if (path === '/admin/dashboard') return <AdminProtectedRoute session={session}><AdminDashboard logout={logout}/></AdminProtectedRoute>;
-  if (path === '/admin/sources') return <AdminProtectedRoute session={session}><DashboardShell title="Source management" admin logout={logout}><AdminSources/></DashboardShell></AdminProtectedRoute>;
+  if (path === '/admin/sources' || path === '/admin/scrapers') return <AdminProtectedRoute session={session}><DashboardShell title="Source management" admin logout={logout}><AdminSources/></DashboardShell></AdminProtectedRoute>;
   if (path === '/admin/analytics') return <AdminProtectedRoute session={session}><DashboardShell title="Analytics" admin logout={logout}><AdminAnalytics/></DashboardShell></AdminProtectedRoute>;
   if (path.startsWith('/admin')) return <AdminProtectedRoute session={session}><AdminDashboard logout={logout}/></AdminProtectedRoute>;
   return <PublicLanding session={session}/>;
@@ -502,17 +505,150 @@ function SkillTools() {
   </section>;
 }
 
+const ACTIVE_JOBS_STORAGE_KEY = 'internly.activeScrapeJobs';
+const TERMINAL_JOB_STATUSES = ['completed', 'partially_completed', 'failed', 'cancelled'];
+
+function loadStoredActiveJobs() {
+  try { return JSON.parse(localStorage.getItem(ACTIVE_JOBS_STORAGE_KEY) || '{}'); } catch { return {}; }
+}
+
+function ScrapeJobProgress({ job }) {
+  if (job.pagesVisited === undefined) return <p className="scrape-progress"><small>Starting…</small></p>;
+  const isTerminal = TERMINAL_JOB_STATUSES.includes(job.status);
+  const elapsedMs = job.startedAt ? new Date(job.completedAt || Date.now()) - new Date(job.startedAt) : 0;
+  const elapsed = elapsedMs > 0 ? `${Math.round(elapsedMs / 1000)}s` : '—';
+  const summary = {
+    completed: `Scraping completed successfully. ${job.itemsFound} listings found, ${job.itemsInserted} new, ${job.itemsUpdated} updated, ${job.duplicatesFound} duplicates, ${job.itemsFlagged} flagged for review.`,
+    partially_completed: `Scraping completed with some errors. ${job.itemsInserted} new, ${job.itemsUpdated} updated, ${job.duplicatesFound} duplicates, ${job.itemsFlagged} flagged.`,
+    failed: 'Scraping failed to collect any usable listings.',
+    cancelled: 'Scraping job was cancelled.'
+  }[job.status];
+
+  return <div className="scrape-progress">
+    <div className="scrape-progress-head">
+      <span className={`scrape-status scrape-status-${job.status}`}>{job.status.replace('_', ' ')}</span>
+      <small>{job.currentMessage || (isTerminal ? 'No further updates.' : 'Waiting for the worker to pick up this job…')}</small>
+    </div>
+    <div className="scrape-progress-grid">
+      <span><b>{job.pagesVisited}</b>Pages visited</span>
+      <span><b>{job.itemsFound}</b>Listings found</span>
+      <span><b>{job.itemsInserted}</b>New listings</span>
+      <span><b>{job.itemsUpdated}</b>Updated</span>
+      <span><b>{job.duplicatesFound}</b>Duplicates</span>
+      <span><b>{job.itemsFlagged}</b>Flagged</span>
+      <span><b>{elapsed}</b>Elapsed</span>
+    </div>
+    {job.errorMessage && <p className="scrape-error"><TriangleAlert size={13}/> {job.errorMessage}</p>}
+    {isTerminal && summary && <p className="scrape-summary">{summary}</p>}
+  </div>;
+}
+
 function AdminSources() {
   const [sources,setSources]=useState(null);const [flags,setFlags]=useState(null);const [error,setError]=useState('');const [notice,setNotice]=useState('');
+  const [activeJobs,setActiveJobs]=useState(loadStoredActiveJobs);
+  const [jobStatuses,setJobStatuses]=useState({});
+  const [startingSourceId,setStartingSourceId]=useState(null);
+  const [startingAll,setStartingAll]=useState(false);
+
   const load=()=>Promise.all([api('/admin/scrape-sources'),api('/admin/internships/flagged')]).then(([a,b])=>{setSources(a.sources);setFlags(b.internships);}).catch(reason=>setError(reason.message));
   useEffect(()=>{load();},[]);
+  useEffect(()=>{localStorage.setItem(ACTIVE_JOBS_STORAGE_KEY, JSON.stringify(activeJobs));},[activeJobs]);
+
+  // Live progress: polls every 3s while any job is queued/running, stops per job once it reaches a terminal status.
+  // Persisted to localStorage so progress survives a page refresh, matching the backend job that keeps running regardless.
+  useEffect(() => {
+    const jobIds = Object.values(activeJobs);
+    if (!jobIds.length) return undefined;
+    let cancelled = false;
+    const poll = async () => {
+      const results = await Promise.all(jobIds.map(jobId => api(`/admin/scrape-jobs/${jobId}`).catch(() => null)));
+      if (cancelled) return;
+      setJobStatuses(current => {
+        const next = { ...current };
+        results.forEach(job => { if (job) next[job.jobId] = job; });
+        return next;
+      });
+      const finishedJobIds = new Set(results.filter(job => job && TERMINAL_JOB_STATUSES.includes(job.status)).map(job => job.jobId));
+      if (finishedJobIds.size) {
+        setActiveJobs(current => {
+          const next = { ...current };
+          for (const [sourceId, jobId] of Object.entries(current)) if (finishedJobIds.has(jobId)) delete next[sourceId];
+          return next;
+        });
+        load();
+      }
+    };
+    poll();
+    const interval = setInterval(poll, 3000);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, [activeJobs]);
+
   const updateSource=async(source,updates)=>{setNotice('');try{await api(`/admin/scrape-sources/${source._id}`,{method:'PUT',body:JSON.stringify(updates)});setNotice('Source updated.');await load();}catch(reason){setNotice(reason.message);}};
-  const run=async source=>{setNotice(`Running ${source.name}…`);try{const result=await api(`/admin/scrape-sources/${source._id}/run`,{method:'POST'});setNotice(`Job finished with status: ${result.job.status}`);await load();}catch(reason){setNotice(reason.message);}};
+
+  const attachJob = (sourceId, jobId, status) => {
+    setActiveJobs(current => ({ ...current, [sourceId]: jobId }));
+    if (status) setJobStatuses(current => ({ ...current, [jobId]: { ...current[jobId], jobId, status } }));
+  };
+
+  const runSource = async source => {
+    if (!window.confirm(`Run the scraper for "${source.name}" now?`)) return;
+    setStartingSourceId(source._id); setNotice('');
+    try {
+      const job = await api(`/admin/scrape-sources/${source._id}/run`, { method: 'POST' });
+      attachJob(source._id, job.jobId, job.status);
+      setNotice('Scraping job started');
+    } catch (reason) {
+      if (reason.status === 409 && reason.data?.jobId) {
+        attachJob(source._id, reason.data.jobId, reason.data.status);
+        setNotice('This source is already being scraped');
+      } else {
+        setNotice(reason.message || 'Unable to start the scraper.');
+      }
+    } finally {
+      setStartingSourceId(null);
+    }
+  };
+
+  const runAll = async () => {
+    if (!window.confirm('Run every enabled, approved scraper now?')) return;
+    setStartingAll(true); setNotice('');
+    try {
+      const result = await api('/admin/scrape-sources/run-all', { method: 'POST' });
+      setActiveJobs(current => {
+        const next = { ...current };
+        for (const item of result.queued) next[item.sourceId] = item.jobId;
+        return next;
+      });
+      setNotice(`Queued ${result.queued.length} scraper job(s); skipped ${result.skipped.length}.`);
+    } catch (reason) {
+      setNotice(reason.message || 'Unable to start scrapers.');
+    } finally {
+      setStartingAll(false);
+    }
+  };
+
   const review=async(item,action)=>{if(!window.confirm(`${action==='approve'?'Approve':'Reject'} ${item.title}?`))return;try{await api(`/admin/internships/${item._id}/${action}`,{method:'PATCH',body:JSON.stringify({reason:'Reviewed in admin source management'})});await load();}catch(reason){setNotice(reason.message);}};
   if(error)return <FullState title="Couldn’t load source management" text={error}/>;
   if(!sources||!flags)return <FullState title="Loading source management" text="Fetching source configuration and review queue."/>;
+
+  const runnableCount = sources.filter(source => source.isEnabled && source.robotsTxtAllowed && source.termsReviewed).length;
+
   return <section className="flow-page"><span className="kicker">SOURCE MANAGEMENT</span><h1>Control what reaches students.</h1><p className="page-sub">A listing becomes visible only after its verification status is approved.</p>{notice&&<div className="upload-feedback" role="status">{notice}</div>}
-    <div className="admin-flow-grid"><div className="panel"><div className="panel-head"><div><h2>Scrape sources</h2><p>Enable only after robots.txt and terms review.</p></div><span className="completion">{sources.length} sources</span></div><div className="source-table">{sources.map(source=><div className="source-row" key={source._id}><div><b>{source.name}</b><small>{source.sourceType} · {source.baseUrl}</small></div><label className="source-toggle"><input type="checkbox" checked={source.isEnabled} onChange={e=>updateSource(source,{isEnabled:e.target.checked})}/> Enabled</label><button className="filter-btn" disabled={!source.isEnabled||!source.robotsTxtAllowed||!source.termsReviewed} onClick={()=>run(source)}>Run</button></div>)}</div></div>
+    <div className="admin-flow-grid"><div className="panel"><div className="panel-head"><div><h2>Scrape sources</h2><p>Enable only after robots.txt and terms review.</p></div><button className="filter-btn" type="button" disabled={startingAll || !runnableCount} onClick={runAll}>{startingAll ? 'Starting...' : 'Run All Enabled Scrapers'}</button></div><div className="source-table">{sources.map(source=>{
+      const jobId = activeJobs[source._id];
+      const job = jobId ? jobStatuses[jobId] : null;
+      const isBusy = Boolean(job && !TERMINAL_JOB_STATUSES.includes(job.status));
+      return <div className="source-row" key={source._id}>
+        <div><b>{source.name}</b><small>{source.sourceType} · {source.adapter} · {source.baseUrl}</small>{job && <ScrapeJobProgress job={job}/>}</div>
+        <label className="source-toggle"><input type="checkbox" checked={source.isEnabled} onChange={e=>updateSource(source,{isEnabled:e.target.checked})}/> Enabled</label>
+        <button
+          type="button"
+          className="filter-btn"
+          onClick={() => runSource(source)}
+          disabled={!source.isEnabled || !source.robotsTxtAllowed || !source.termsReviewed || startingSourceId === source._id || isBusy}
+        >{startingSourceId === source._id ? 'Starting...' : isBusy ? 'Scraping...' : 'Run Scraper'}</button>
+      </div>;
+    })}</div></div>
     <div className="panel"><div className="panel-head"><div><h2>Flagged review queue</h2><p>Review evidence before publishing.</p></div><span className="count">{flags.length} pending</span></div><div className="review-list">{flags.map(item=><article className="review-card" key={item._id}><div><span className="risk">{item.verificationScore}/100</span><h3>{item.title}</h3><p>{item.companyName}</p></div><small>{item.verificationExplanation}</small><div className="review-signals">{item.verificationSignals?.map(signal=><span key={signal.code}>{signal.label}</span>)}</div><div className="review-actions"><button className="secondary" onClick={()=>review(item,'reject')}><X/> Reject</button><button className="primary" onClick={()=>review(item,'approve')}><Check/> Approve</button></div></article>)}{!flags.length&&<div className="empty"><CircleCheck/><h3>Review queue cleared</h3><p>No flagged internships are waiting.</p></div>}</div></div></div>
   </section>;
 }

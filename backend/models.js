@@ -78,7 +78,7 @@ const internshipSchema = new Schema({
   companyName: { type: String, required: true, trim: true, index: 'text' },
   companyDomain: String,
   companyWebsite: String,
-  description: { type: String, required: true },
+  description: { type: String, default: '' },
   responsibilities: [String],
   requiredSkills: [{ type: String, lowercase: true, trim: true, index: true }],
   preferredSkills: [{ type: String, lowercase: true, trim: true }],
@@ -89,6 +89,7 @@ const internshipSchema = new Schema({
   currency: { type: String, default: 'INR' },
   applicationDeadline: { type: Date, index: true },
   applicationUrl: { type: String, required: true },
+  canonicalApplicationUrl: { type: String, index: true },
   sourceName: { type: String, required: true, index: true },
   sourceUrl: String,
   externalId: String,
@@ -104,22 +105,32 @@ const internshipSchema = new Schema({
   duplicateOf: { type: Schema.Types.ObjectId, ref: 'Internship' },
   isActive: { type: Boolean, default: true, index: true }
 }, options);
-internshipSchema.index({ sourceName: 1, externalId: 1 }, { unique: true, sparse: true });
+// A plain `sparse` compound index does not skip these documents: since sourceName is
+// always present, MongoDB still indexes a missing externalId (as null), so two listings
+// from the same source that both lack one would collide. A partial index restricted to
+// documents that actually have a real externalId is what "unique only when it exists" needs.
+internshipSchema.index({ sourceName: 1, externalId: 1 }, { unique: true, partialFilterExpression: { externalId: { $type: 'string' } } });
 internshipSchema.index({ companyName: 1, title: 1 });
 
 const scrapeSourceSchema = new Schema({
   name: { type: String, required: true, unique: true },
   baseUrl: { type: String, required: true },
+  listingUrl: String,
   sourceType: { type: String, enum: ['company_careers', 'public_api', 'rss', 'public_board'], required: true },
+  adapter: { type: String, enum: ['static_html', 'javascript', 'api', 'rss'], default: 'static_html' },
   isEnabled: { type: Boolean, default: false },
   robotsTxtChecked: { type: Boolean, default: false },
   robotsTxtAllowed: { type: Boolean, default: false },
   termsReviewed: { type: Boolean, default: false },
   requestDelayMs: { type: Number, default: 1500, min: 250 },
   maxPages: { type: Number, default: 5, min: 1, max: 100 },
+  pagination: {
+    type: { type: String, enum: ['none', 'next_button', 'page_param'], default: 'none' },
+    maxPages: { type: Number, default: 1, min: 1, max: 100 },
+    pageParam: { type: String, default: 'page' }
+  },
   selectors: { type: Map, of: String, default: {} },
   headers: { type: Map, of: String, default: {} },
-  adapter: { type: String, default: 'staticHtml' },
   lastSuccessfulRun: Date,
   lastFailedRun: Date,
   failureCount: { type: Number, default: 0 },
@@ -128,13 +139,20 @@ const scrapeSourceSchema = new Schema({
 
 const scrapeJobSchema = new Schema({
   sourceId: { type: Schema.Types.ObjectId, ref: 'ScrapeSource', required: true, index: true },
-  status: { type: String, enum: ['queued', 'running', 'completed', 'partially_completed', 'failed'], default: 'queued', index: true },
-  startedAt: Date, completedAt: Date, pagesVisited: { type: Number, default: 0 },
+  status: { type: String, enum: ['queued', 'running', 'completed', 'partially_completed', 'failed', 'cancelled'], default: 'queued', index: true },
+  currentMessage: String,
+  startedAt: Date, completedAt: Date, lastProgressAt: Date, pagesVisited: { type: Number, default: 0 },
   itemsFound: { type: Number, default: 0 }, itemsInserted: { type: Number, default: 0 },
   itemsUpdated: { type: Number, default: 0 }, duplicatesFound: { type: Number, default: 0 },
   itemsFlagged: { type: Number, default: 0 }, errorMessage: String,
-  logs: [{ at: { type: Date, default: Date.now }, level: String, message: String }],
   triggeredBy: { type: Schema.Types.ObjectId, ref: 'User' }
+}, { timestamps: { createdAt: true, updatedAt: false } });
+
+const scrapeJobLogSchema = new Schema({
+  jobId: { type: Schema.Types.ObjectId, ref: 'ScrapeJob', required: true, index: true },
+  level: { type: String, enum: ['info', 'warning', 'error'], default: 'info' },
+  message: { type: String, required: true },
+  context: Schema.Types.Mixed
 }, { timestamps: { createdAt: true, updatedAt: false } });
 
 const skillMatchSchema = new Schema({
@@ -196,6 +214,7 @@ export const Resume = mongoose.model('Resume', resumeSchema);
 export const Internship = mongoose.model('Internship', internshipSchema);
 export const ScrapeSource = mongoose.model('ScrapeSource', scrapeSourceSchema);
 export const ScrapeJob = mongoose.model('ScrapeJob', scrapeJobSchema);
+export const ScrapeJobLog = mongoose.model('ScrapeJobLog', scrapeJobLogSchema);
 export const SkillMatch = mongoose.model('SkillMatch', skillMatchSchema);
 export const Roadmap = mongoose.model('Roadmap', roadmapSchema);
 export const SavedInternship = mongoose.model('SavedInternship', savedInternshipSchema);

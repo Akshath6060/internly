@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node index.js",
+    "worker": "node workers/scraperWorker.js",
     "ai-service": "source ai_service/venv/bin/activate && python ai_service/app.py",
     "dev": "concurrently \"npm start\" \"npm run ai-service\"",
     "seed:admin": "node scripts/seedAdmin.js",
@@ -15,21 +16,24 @@
   "dependencies": {
     "axios": "^1.18.1",
     "bcrypt": "^6.0.0",
+    "bullmq": "^5.81.2",
     "cheerio": "^1.2.0",
-    "cookie-parser": "^1.4.7",
-    "dotenv": "^16.5.0",
     "concurrently": "^9.2.0",
+    "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
+    "dotenv": "^16.5.0",
     "express": "^4.19.2",
     "express-mongo-sanitize": "^2.2.0",
     "express-rate-limit": "^7.5.0",
     "express-validator": "^7.2.1",
     "helmet": "^8.1.0",
     "jsonwebtoken": "^9.0.2",
+    "mammoth": "^1.9.0",
     "mongoose": "^8.12.0",
     "multer": "^2.0.2",
     "node-cron": "^4.2.1",
     "pdf-parse": "^2.4.5",
-    "mammoth": "^1.9.0"
+    "puppeteer": "^25.4.0",
+    "rss-parser": "^3.13.0"
   }
 }

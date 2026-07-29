@@ -8,7 +8,6 @@ import { validateRequest } from '../middleware/validate.js';
 import { asyncHandler, created, fail, ok } from '../utils/http.js';
 import { adminRefreshCookie, createAccessToken, createRefreshToken, hashToken, refreshCookieOptions, verifyPassword } from '../services/authService.js';
 import { config } from '../config.js';
-import { runScraper } from '../scrapers/baseScraper.js';
 
 export const adminRouter = Router();
 const adminLoginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false });
@@ -106,10 +105,6 @@ adminRouter.delete('/scrape-sources/:id', [param('id').isMongoId()], validateReq
   const source = await ScrapeSource.findById(req.params.id); if (!source) return fail(res, 404, 'NOT_FOUND', 'Source not found.');
   if (await ScrapeJob.exists({ sourceId: source._id, status: { $in: ['queued', 'running'] } })) return fail(res, 409, 'SOURCE_BUSY', 'A scraper job is active for this source.');
   await source.deleteOne(); await audit(req, { action: 'scrape_source.delete', entityType: 'ScrapeSource', entityId: source._id, previousValue: source.toObject() }); return ok(res, null, 'Source deleted.');
-}));
-adminRouter.post('/scrape-sources/:id/run', [param('id').isMongoId()], validateRequest, asyncHandler(async (req, res) => {
-  const source = await ScrapeSource.findById(req.params.id); if (!source) return fail(res, 404, 'NOT_FOUND', 'Source not found.');
-  const job = await runScraper(source, req.user._id); await audit(req, { action: 'scrape_source.run', entityType: 'ScrapeJob', entityId: job._id, newValue: { status: job.status } }); return ok(res, { job });
 }));
 adminRouter.get('/scrape-jobs', asyncHandler(async (_req, res) => ok(res, { jobs: await ScrapeJob.find().populate('sourceId', 'name').sort({ createdAt: -1 }).limit(100) })));
 adminRouter.get('/audit-logs', asyncHandler(async (_req, res) => ok(res, { logs: await AdminAuditLog.find().populate('adminId', 'fullName email').sort({ createdAt: -1 }).limit(200) })));
