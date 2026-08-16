@@ -10,6 +10,8 @@ import { authenticateUser, requireStudent } from '../middleware/auth.js';
 import { validateRequest } from '../middleware/validate.js';
 import { Internship, Resume, Roadmap, SavedInternship, SkillMatch, SkillTaxonomy, StudentProfile } from '../models.js';
 import { asyncHandler, created, fail, ok } from '../utils/http.js';
+import { calculateMatch } from '../services/matchService.js';
+import { generateRoadmap } from '../services/roadmapService.js';
 
 export const studentRouter = Router();
 studentRouter.use(authenticateUser, requireStudent);
@@ -81,7 +83,24 @@ studentRouter.put('/skills', [body('skills').isArray({ max: 100 }), body('skills
   const skills = req.body.skills.map(skill => ({ ...skill, normalizedName: skill.normalizedName || skill.name.toLowerCase(), source: skill.source || 'manual' }));
   const profile = await StudentProfile.findOneAndUpdate({ userId: req.user._id }, { skills, confirmedSkills: skills }, { new: true, upsert: true, runValidators: true });
   profile.profileCompletion = calculateCompletion(profile); await profile.save();
-  return ok(res, { skills: profile.skills });
+
+  // Matches are persisted snapshots, so changing the confirmed skill profile must
+  // refresh them. Otherwise gap counts and already-generated roadmaps remain stale.
+  const existingMatches = await SkillMatch.find({ userId: req.user._id });
+  let recalculatedMatches = 0;
+  let refreshedRoadmaps = 0;
+  for (const existingMatch of existingMatches) {
+    const internship = await Internship.findOne({ _id: existingMatch.internshipId, verificationStatus: 'verified', isActive: true });
+    if (!internship) continue;
+    const refreshedMatch = await calculateMatch(req.user._id, profile, internship);
+    recalculatedMatches += 1;
+    if (await Roadmap.exists({ userId: req.user._id, internshipId: internship._id })) {
+      await generateRoadmap(req.user._id, internship, refreshedMatch);
+      refreshedRoadmaps += 1;
+    }
+  }
+
+  return ok(res, { skills: profile.skills, recalculatedMatches, refreshedRoadmaps });
 }));
 studentRouter.post('/resume', upload.single('resume'), asyncHandler(async (req, res) => {
   if (!req.file || !acceptedMimes.includes(req.file.mimetype)) return fail(res, 422, 'INVALID_FILE', 'A PDF or DOCX resume is required.');
@@ -141,5 +160,14 @@ studentRouter.get('/dashboard', asyncHandler(async (req, res) => {
     Roadmap.find({ userId: req.user._id }).populate('internshipId').limit(6),
     SkillMatch.find({ userId: req.user._id }).populate('internshipId').sort({ matchScore: -1 }).limit(6)
   ]);
-  return ok(res, { user: req.user, profile, savedInternships: saved, roadmaps, recommendedInternships: matches, recentlyViewed: profile?.recentlyViewedInternships || [] });
+  // Population returns null when an internship was removed by a later scrape or
+  // cleanup. Never expose those orphaned entries as clickable reports.
+  return ok(res, {
+    user: req.user,
+    profile,
+    savedInternships: saved.filter(item => item.internshipId),
+    roadmaps: roadmaps.filter(item => item.internshipId),
+    recommendedInternships: matches.filter(item => item.internshipId),
+    recentlyViewed: profile?.recentlyViewedInternships || []
+  });
 }));

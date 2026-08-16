@@ -1,16 +1,20 @@
 import { ScrapeJob, ScrapeJobLog, ScrapeSource } from '../models.js';
 import { createScraper } from '../scrapers/scraperFactory.js';
+import { SourceBlockedError } from '../scrapers/errors.js';
 
 /**
  * Decides the final job status from what was actually collected. Kept pure
  * and exported so it can be unit tested without a database or queue.
- * - Nothing usable inserted/updated -> failed.
+ * - Source returned no postings at all -> failed (we could not read it).
+ * - Source returned postings but none were internships -> completed. A company
+ *   board that currently has 104 open roles and no internships was read correctly;
+ *   calling that a failure would misreport a working source as broken.
  * - Usable data, but some listings hit errors along the way -> partially_completed.
  * - Usable data, zero errors -> completed.
  */
-export function determineJobStatus({ itemsInserted, itemsUpdated, warnings }) {
+export function determineJobStatus({ itemsInserted, itemsUpdated, warnings, postingsReturned = 0 }) {
   const collectedUsefulData = itemsInserted + itemsUpdated > 0;
-  if (!collectedUsefulData) return 'failed';
+  if (!collectedUsefulData && postingsReturned === 0) return 'failed';
   return warnings.length > 0 ? 'partially_completed' : 'completed';
 }
 
@@ -33,11 +37,13 @@ export async function executeScrapeJob(jobId) {
   try {
     scraper = createScraper(source, jobId);
     await scraper.initialise();
-    const { counters, warnings } = await scraper.run();
+    const { counters, warnings, postingsReturned = 0 } = await scraper.run();
 
-    const status = determineJobStatus({ itemsInserted: counters.itemsInserted, itemsUpdated: counters.itemsUpdated, warnings });
+    const status = determineJobStatus({ itemsInserted: counters.itemsInserted, itemsUpdated: counters.itemsUpdated, warnings, postingsReturned });
     const currentMessage = {
-      completed: 'Scraping completed',
+      completed: counters.itemsInserted + counters.itemsUpdated > 0
+        ? `Scraping completed: ${postingsReturned} jobs returned, ${counters.itemsFound} internships detected`
+        : `Scraping completed: ${postingsReturned} jobs returned, no internships currently match the configured filters`,
       partially_completed: 'Scraping completed with some errors',
       failed: 'Scraping failed to collect any usable listings'
     }[status];
@@ -56,6 +62,22 @@ export async function executeScrapeJob(jobId) {
 
     return { status, counters };
   } catch (error) {
+    // A blocked source was never contacted: robots.txt, the site's terms, or missing
+    // credentials disallow it. That is a standing condition, not a transient fault,
+    // so it is recorded as `blocked`, does not count as a failure against the source,
+    // and is swallowed rather than rethrown so BullMQ does not retry it three times.
+    if (error instanceof SourceBlockedError) {
+      await ScrapeJob.findByIdAndUpdate(jobId, {
+        status: 'blocked', completedAt: new Date(),
+        errorMessage: error.message, currentMessage: 'Source is not available for automated collection'
+      });
+      await ScrapeJobLog.create({ jobId, level: 'warning', message: error.message }).catch(() => {});
+      source.integrationStatus = error.integrationStatus;
+      source.integrationMessage = error.message;
+      await source.save().catch(() => {});
+      return { status: 'blocked', integrationStatus: error.integrationStatus, message: error.message, counters: null };
+    }
+
     await ScrapeJob.findByIdAndUpdate(jobId, { status: 'failed', completedAt: new Date(), errorMessage: error.message, currentMessage: 'Scraping failed' });
     await ScrapeJobLog.create({ jobId, level: 'error', message: error.message }).catch(() => {});
     source.lastFailedRun = new Date();

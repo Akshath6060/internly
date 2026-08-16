@@ -28,6 +28,31 @@ export const config = {
     password: process.env.REDIS_PASSWORD || undefined,
     tls: process.env.REDIS_TLS === 'true'
   },
+  // Third-party job-source credentials. All optional and all absent by default:
+  // the matching adapter reports "authorization required" rather than falling back
+  // to scraping when they are not set. Never hard-code values here.
+  sources: {
+    linkedin: {
+      clientId: process.env.LINKEDIN_CLIENT_ID || '',
+      clientSecret: process.env.LINKEDIN_CLIENT_SECRET || '',
+      accessToken: process.env.LINKEDIN_ACCESS_TOKEN || '',
+      // Must be set explicitly by an admin who holds written LinkedIn authorisation
+      // covering job-search retrieval. Credentials alone are not permission.
+      jobSearchAuthorized: process.env.LINKEDIN_JOB_SEARCH_AUTHORIZED === 'true'
+    },
+    indeed: {
+      apiKey: process.env.INDEED_API_KEY || '',
+      clientId: process.env.INDEED_CLIENT_ID || '',
+      clientSecret: process.env.INDEED_CLIENT_SECRET || '',
+      // Indeed's partner programme, not a public API. Set only with a signed agreement.
+      jobSearchEndpoint: process.env.INDEED_JOB_SEARCH_ENDPOINT || ''
+    },
+    internshala: {
+      // Set only if Internshala grants written permission or a partner endpoint.
+      partnerEndpoint: process.env.INTERNSHALA_PARTNER_ENDPOINT || '',
+      apiKey: process.env.INTERNSHALA_API_KEY || ''
+    }
+  },
   scraper: {
     userAgent: process.env.SCRAPER_USER_AGENT || 'InternlyAcademicProject/1.0',
     requestTimeoutMs: Number(process.env.SCRAPER_REQUEST_TIMEOUT_MS || 15000),

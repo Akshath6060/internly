@@ -73,6 +73,25 @@ const verificationSignalSchema = new Schema({
   scoreImpact: Number, detail: String
 }, { _id: false });
 
+// One row per portal/board an internship was seen on. The same opening is often
+// advertised on the employer's own careers page, an ATS, and a job portal at once;
+// we keep a single Internship and record every place it was observed here.
+const internshipSourceSchema = new Schema({
+  name: { type: String, required: true },
+  type: String,
+  url: String,
+  isCanonical: { type: Boolean, default: false },
+  firstSeenAt: { type: Date, default: Date.now },
+  lastSeenAt: { type: Date, default: Date.now }
+}, { _id: false });
+
+// Places the listing is also visible that we are NOT permitted to collect from
+// (LinkedIn, Indeed, Internshala). Reference only - never fetched, never parsed.
+const externalReferenceSchema = new Schema({
+  source: { type: String, required: true },
+  url: { type: String, required: true }
+}, { _id: false });
+
 const internshipSchema = new Schema({
   title: { type: String, required: true, trim: true, index: 'text' },
   companyName: { type: String, required: true, trim: true, index: 'text' },
@@ -92,6 +111,13 @@ const internshipSchema = new Schema({
   canonicalApplicationUrl: { type: String, index: true },
   sourceName: { type: String, required: true, index: true },
   sourceUrl: String,
+  // Every board this opening was observed on, most-canonical first. sourceName stays
+  // the primary attribution so existing queries and the student UI keep working.
+  sources: [internshipSourceSchema],
+  externalReferences: [externalReferenceSchema],
+  // Where the opening was originally advertised when we collected it from elsewhere,
+  // e.g. sourceName "Company Career Page" with originalPlatform "LinkedIn".
+  originalPlatform: String,
   externalId: String,
   scrapedAt: { type: Date, default: Date.now },
   publishedAt: Date,
@@ -112,16 +138,62 @@ const internshipSchema = new Schema({
 internshipSchema.index({ sourceName: 1, externalId: 1 }, { unique: true, partialFilterExpression: { externalId: { $type: 'string' } } });
 internshipSchema.index({ companyName: 1, title: 1 });
 
+export const SOURCE_TYPES = [
+  'company_careers', 'public_api', 'rss', 'public_board',
+  'greenhouse', 'lever', 'ashby', 'smartrecruiters',
+  'linkedin_api', 'indeed_api', 'internshala'
+];
+export const SOURCE_ADAPTERS = [
+  'static_html', 'javascript', 'api', 'rss',
+  'greenhouse', 'lever', 'ashby', 'smartrecruiters',
+  'linkedin', 'indeed', 'internshala'
+];
+export const INTEGRATION_STATUSES = ['available', 'requires_credentials', 'restricted', 'broken', 'disabled'];
+
+/**
+ * Admin-configurable search filter applied to every source that can be queried.
+ * Empty keywords/locations mean "no filter on that axis" rather than "match nothing",
+ * so a source is never silently narrowed to one hard-coded city.
+ */
+const sourceQuerySchema = new Schema({
+  keywords: { type: [String], default: [] },
+  locations: { type: [String], default: [] },
+  remoteOnly: { type: Boolean, default: false },
+  minimumStipend: { type: Number, default: null },
+  internshipOnly: { type: Boolean, default: true },
+  maxResults: { type: Number, default: 100, min: 1, max: 1000 }
+}, { _id: false });
+
 const scrapeSourceSchema = new Schema({
   name: { type: String, required: true, unique: true },
   baseUrl: { type: String, required: true },
   listingUrl: String,
-  sourceType: { type: String, enum: ['company_careers', 'public_api', 'rss', 'public_board'], required: true },
-  adapter: { type: String, enum: ['static_html', 'javascript', 'api', 'rss'], default: 'static_html' },
+  sourceType: { type: String, enum: SOURCE_TYPES, required: true },
+  adapter: { type: String, enum: SOURCE_ADAPTERS, default: 'static_html' },
   isEnabled: { type: Boolean, default: false },
+  // Whether this source can be automated at all, and the human-readable reason.
+  // A source is never presented to the admin as working unless it really is.
+  integrationStatus: { type: String, enum: INTEGRATION_STATUSES, default: 'available', index: true },
+  integrationMessage: { type: String, default: '' },
+  // Provider handles. Only the one matching `adapter` is used.
+  boardToken: String,     // Greenhouse
+  companySlug: String,    // Lever, Ashby
+  companyIdentifier: String, // SmartRecruiters
+  careersUrl: String,
+  // The employer's real name. Lever, Ashby and SmartRecruiters do not return one, and
+  // falling back to the source name would store "Hevo Data Careers" as the employer.
+  companyName: String,
+  companyDomain: String,
+  requiresApiKey: { type: Boolean, default: false },
+  originalPlatform: String,
+  query: { type: sourceQuerySchema, default: () => ({}) },
   robotsTxtChecked: { type: Boolean, default: false },
   robotsTxtAllowed: { type: Boolean, default: false },
+  robotsTxtNote: String,
   termsReviewed: { type: Boolean, default: false },
+  termsNote: String,
+  lastTestedAt: Date,
+  lastTestResult: Schema.Types.Mixed,
   requestDelayMs: { type: Number, default: 1500, min: 250 },
   maxPages: { type: Number, default: 5, min: 1, max: 100 },
   pagination: {
@@ -139,7 +211,9 @@ const scrapeSourceSchema = new Schema({
 
 const scrapeJobSchema = new Schema({
   sourceId: { type: Schema.Types.ObjectId, ref: 'ScrapeSource', required: true, index: true },
-  status: { type: String, enum: ['queued', 'running', 'completed', 'partially_completed', 'failed', 'cancelled'], default: 'queued', index: true },
+  // `blocked` is distinct from `failed`: the source was never contacted because
+  // robots.txt/terms/credentials disallow it, so it is not a fault to retry.
+  status: { type: String, enum: ['queued', 'running', 'completed', 'partially_completed', 'failed', 'blocked', 'cancelled'], default: 'queued', index: true },
   currentMessage: String,
   startedAt: Date, completedAt: Date, lastProgressAt: Date, pagesVisited: { type: Number, default: 0 },
   itemsFound: { type: Number, default: 0 }, itemsInserted: { type: Number, default: 0 },

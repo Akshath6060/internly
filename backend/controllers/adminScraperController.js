@@ -1,6 +1,8 @@
-import { AdminAuditLog, ScrapeJob, ScrapeSource } from '../models.js';
+import { AdminAuditLog, ScrapeJob, ScrapeJobLog, ScrapeSource } from '../models.js';
 import { asyncHandler, created, fail, ok } from '../utils/http.js';
 import { enqueueScrapeJob } from '../queues/scraperQueue.js';
+import { createScraper } from '../scrapers/scraperFactory.js';
+import { SourceBlockedError } from '../scrapers/errors.js';
 
 const audit = (req, data) => AdminAuditLog.create({ adminId: req.user._id, ipAddress: req.ip, userAgent: req.get('user-agent'), ...data });
 
@@ -13,6 +15,14 @@ const ACTIVE_STATUSES = ['queued', 'running'];
 export function describeSourceEligibility(source) {
   if (!source) return { ok: false, status: 404, code: 'NOT_FOUND', message: 'Scrape source not found.' };
   if (!source.isEnabled) return { ok: false, status: 409, code: 'SOURCE_DISABLED', message: 'This source is disabled and cannot be run.' };
+  // A source whose integration is restricted or credential-gated must never be
+  // queued: the run would only reach the adapter's preflight and stop there.
+  if (source.integrationStatus && source.integrationStatus !== 'available') {
+    return {
+      ok: false, status: 409, code: 'SOURCE_NOT_AVAILABLE',
+      message: source.integrationMessage || `This source is marked "${source.integrationStatus}" and cannot be run.`
+    };
+  }
   if (!source.robotsTxtAllowed || !source.termsReviewed) {
     return { ok: false, status: 409, code: 'SOURCE_NOT_APPROVED', message: 'This source is awaiting robots.txt and terms-of-service review before it can be scraped.' };
   }
@@ -69,6 +79,16 @@ export const runAllScrapers = asyncHandler(async (req, res) => {
   const skipped = [];
 
   for (const source of sources) {
+    // Restricted and credential-gated sources are reported as skipped with their
+    // real reason, so "Run All" never implies LinkedIn/Indeed/Internshala ran.
+    if (source.integrationStatus && source.integrationStatus !== 'available') {
+      skipped.push({
+        sourceId: source._id, name: source.name,
+        reason: source.integrationStatus,
+        message: source.integrationMessage || null
+      });
+      continue;
+    }
     if (!source.robotsTxtAllowed || !source.termsReviewed) {
       skipped.push({ sourceId: source._id, name: source.name, reason: 'pending_robots_or_terms_review' });
       continue;
@@ -95,4 +115,83 @@ export const getScrapeJob = asyncHandler(async (req, res) => {
   const job = await ScrapeJob.findById(req.params.jobId);
   if (!job) return fail(res, 404, 'NOT_FOUND', 'Scrape job not found.');
   return ok(res, serializeJob(job));
+});
+
+/**
+ * GET /api/admin/scrape-jobs/:jobId/logs
+ * Real-time per-source log lines, polled alongside the progress counters so the
+ * admin sees what each source actually reported rather than a generated summary.
+ */
+export const getScrapeJobLogs = asyncHandler(async (req, res) => {
+  const job = await ScrapeJob.findById(req.params.jobId);
+  if (!job) return fail(res, 404, 'NOT_FOUND', 'Scrape job not found.');
+  const logs = await ScrapeJobLog.find({ jobId: job._id }).sort({ createdAt: 1 }).limit(200);
+  return ok(res, {
+    jobId: job._id,
+    status: job.status,
+    logs: logs.map(entry => ({ level: entry.level, message: entry.message, at: entry.createdAt }))
+  });
+});
+
+/**
+ * POST /api/admin/scrape-sources/:sourceId/test
+ *
+ * Makes ONE real request against the source, parses it, and reports what came back.
+ * Saves nothing: no Internship, ScrapeJob, or ScrapeJobLog document is written, so an
+ * admin can check a source without polluting the listings database.
+ */
+export const testSourceConnection = asyncHandler(async (req, res) => {
+  const source = await ScrapeSource.findById(req.params.sourceId);
+  if (!source) return fail(res, 404, 'NOT_FOUND', 'Scrape source not found.');
+
+  const recordOutcome = async result => {
+    source.lastTestedAt = new Date();
+    source.lastTestResult = result;
+    await source.save().catch(() => {});
+    await audit(req, { action: 'scrape_source.test', entityType: 'ScrapeSource', entityId: source._id, newValue: result });
+  };
+
+  let scraper;
+  try {
+    // jobId is null: the probe path never writes progress or log documents.
+    scraper = createScraper(source, null);
+    await scraper.initialise();
+    const probe = await scraper.probe({ sampleSize: 3 });
+    const result = {
+      success: true,
+      source: source.name,
+      sourceType: source.sourceType,
+      integrationStatus: 'available',
+      requestUrl: probe.requestUrl,
+      responseStatus: probe.responseStatus,
+      listingsDetected: probe.listingsDetected,
+      internshipsDetected: probe.internshipsDetected,
+      sampleListings: probe.samples,
+      testedAt: new Date().toISOString()
+    };
+    await recordOutcome(result);
+    return ok(res, result);
+  } catch (error) {
+    // A blocked source is a legitimate, correctly-reported answer - HTTP 200 with
+    // success:false - not a server error. A genuine transport failure is also
+    // reported honestly rather than being dressed up as a working connection.
+    const blocked = error instanceof SourceBlockedError;
+    const result = {
+      success: false,
+      source: source.name,
+      sourceType: source.sourceType,
+      integrationStatus: blocked ? error.integrationStatus : 'broken',
+      reason: error.message,
+      responseStatus: error.response?.status ?? null,
+      testedAt: new Date().toISOString()
+    };
+    if (blocked) {
+      source.integrationStatus = error.integrationStatus;
+      source.integrationMessage = error.message;
+    }
+    await recordOutcome(result);
+    return ok(res, result);
+  } finally {
+    if (scraper) await scraper.cleanup().catch(() => {});
+  }
 });

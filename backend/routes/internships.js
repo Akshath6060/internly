@@ -15,7 +15,17 @@ internshipsRouter.get('/', [
   query('minimumStipend').optional().isInt({ min: 0 })
 ], validateRequest, asyncHandler(async (req, res) => {
   const page = Number(req.query.page || 1), limit = Number(req.query.limit || 20);
-  const filter = { verificationStatus: 'verified', isActive: true, applicationDeadline: { $gte: new Date() } };
+  const filter = {
+    verificationStatus: 'verified',
+    isActive: true,
+    // Sources often omit a deadline for rolling applications. Keep those
+    // listings visible while continuing to exclude explicitly expired roles.
+    $or: [
+      { applicationDeadline: { $gte: new Date() } },
+      { applicationDeadline: null },
+      { applicationDeadline: { $exists: false } }
+    ]
+  };
   if (req.query.location) filter.location = new RegExp(req.query.location, 'i');
   if (req.query.workMode) filter.workMode = req.query.workMode;
   if (req.query.skill) filter.requiredSkills = String(req.query.skill).toLowerCase();

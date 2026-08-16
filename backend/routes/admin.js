@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { body, param } from 'express-validator';
 import rateLimit from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
-import { AdminAuditLog, Internship, LoginAttempt, ScrapeJob, ScrapeSource, SkillMatch, SkillTaxonomy, User } from '../models.js';
+import { AdminAuditLog, Internship, LoginAttempt, ScrapeJob, ScrapeSource, SkillMatch, SkillTaxonomy, SOURCE_TYPES, User } from '../models.js';
 import { authenticateUser, requireAdmin } from '../middleware/auth.js';
 import { validateRequest } from '../middleware/validate.js';
 import { asyncHandler, created, fail, ok } from '../utils/http.js';
@@ -91,12 +91,20 @@ for (const action of ['approve', 'reject']) {
   }));
 }
 adminRouter.get('/scrape-sources', asyncHandler(async (_req, res) => ok(res, { sources: await ScrapeSource.find().sort({ name: 1 }) })));
-adminRouter.post('/scrape-sources', [body('name').trim().notEmpty(), body('baseUrl').isURL({ protocols: ['http', 'https'], require_protocol: true }), body('sourceType').isIn(['company_careers', 'public_api', 'rss', 'public_board'])], validateRequest, asyncHandler(async (req, res) => {
+adminRouter.post('/scrape-sources', [body('name').trim().notEmpty(), body('baseUrl').isURL({ protocols: ['http', 'https'], require_protocol: true }), body('sourceType').isIn(SOURCE_TYPES)], validateRequest, asyncHandler(async (req, res) => {
   const source = await ScrapeSource.create({ ...req.body, createdBy: req.user._id }); await audit(req, { action: 'scrape_source.create', entityType: 'ScrapeSource', entityId: source._id, newValue: source.toObject() }); return created(res, { source });
 }));
 adminRouter.put('/scrape-sources/:id', [param('id').isMongoId()], validateRequest, asyncHandler(async (req, res) => {
   const previous = await ScrapeSource.findById(req.params.id); if (!previous) return fail(res, 404, 'NOT_FOUND', 'Source not found.');
-  const allowed = ['name', 'baseUrl', 'sourceType', 'isEnabled', 'robotsTxtChecked', 'robotsTxtAllowed', 'termsReviewed', 'requestDelayMs', 'maxPages', 'selectors', 'headers', 'adapter'];
+  const allowed = [
+    'name', 'baseUrl', 'listingUrl', 'sourceType', 'isEnabled', 'robotsTxtChecked', 'robotsTxtAllowed',
+    'robotsTxtNote', 'termsReviewed', 'termsNote', 'requestDelayMs', 'maxPages', 'selectors', 'headers', 'adapter',
+    // Provider handles and the admin-configurable search query (section 15).
+    'boardToken', 'companySlug', 'companyIdentifier', 'careersUrl', 'companyDomain', 'query',
+    // integrationStatus is editable so an admin who obtains written permission for a
+    // restricted source can enable it; integrationMessage records why.
+    'integrationStatus', 'integrationMessage'
+  ];
   const updates = Object.fromEntries(allowed.filter(key => req.body[key] !== undefined).map(key => [key, req.body[key]]));
   const source = await ScrapeSource.findByIdAndUpdate(req.params.id, updates, { new: true, runValidators: true });
   await audit(req, { action: 'scrape_source.update', entityType: 'ScrapeSource', entityId: source._id, previousValue: previous.toObject(), newValue: source.toObject() }); return ok(res, { source });

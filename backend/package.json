@@ -11,6 +11,7 @@
     "seed:admin": "node scripts/seedAdmin.js",
     "seed:skills": "node scripts/seedSkills.js",
     "seed:sources": "node scripts/seedScrapeSources.js",
+    "scrape": "node scripts/runScrapers.js",
     "test": "node --test tests/**/*.test.js"
   },
   "dependencies": {

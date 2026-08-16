@@ -210,7 +210,7 @@ function InternshipDetailPage({ id }) {
           </div>
         </> : <div><span className="kicker">YOUR MATCH</span><h3>Calculate your fit</h3><p>Run the match to compare your confirmed skills against this role.</p></div>}
       </div>
-      {!match && <button className="primary" disabled={busy === 'match'} onClick={calculateMatch} style={{ marginTop: 16 }}>{busy === 'match' ? 'Calculating…' : 'Calculate match'} <Sparkles size={16}/></button>}
+      <button className="primary" disabled={busy === 'match'} onClick={calculateMatch} style={{ marginTop: 16 }}>{busy === 'match' ? 'Calculating…' : match ? 'Recalculate gap report' : 'Calculate match'} <Sparkles size={16}/></button>
       <div className="deadline"><Clock3/> Applications close <b>{formatDeadline(i.applicationDeadline)}</b></div>
     </div>
     {notice && <div className="upload-feedback" role="status">{notice}</div>}
@@ -218,7 +218,7 @@ function InternshipDetailPage({ id }) {
       <button className="secondary" disabled={busy === 'save'} onClick={toggleSave}><Bookmark/> {saved ? 'Saved' : 'Save role'}</button>
       <a className="primary apply-link" href={i.applicationUrl} target="_blank" rel="noreferrer">Apply on company site <ExternalLink/></a>
     </div>
-    {match && match.missingSkills.length > 0 && <button className="roadmap-link" disabled={busy === 'roadmap'} onClick={buildRoadmap}>{busy === 'roadmap' ? 'Building roadmap…' : 'View your skill roadmap'} <ArrowRight/></button>}
+    {match && (match.missingSkills.length > 0 || match.underdevelopedSkills?.length > 0) && <button className="roadmap-link" disabled={busy === 'roadmap'} onClick={buildRoadmap}>{busy === 'roadmap' ? 'Building roadmap…' : 'View your skill roadmap'} <ArrowRight/></button>}
   </section>;
 }
 
@@ -276,6 +276,9 @@ function RoadmapViewPage({ internshipId }) {
           <div className="module-content">
             <span>STEP {step.order}</span><h3>{step.topic}</h3><p>{step.description}</p>
             <div><small><GraduationCap/> {step.learningResources?.length || 0} resources</small><small><Clock3/> {step.estimatedHours}h</small></div>
+            {step.prerequisites?.length > 0 && <p><b>Prerequisites:</b> {step.prerequisites.join(', ')}</p>}
+            {step.miniProject && <p><b>Portfolio project:</b> {step.miniProject}</p>}
+            {step.learningResources?.length > 0 && <div className="resource-links">{step.learningResources.map(resource => <a key={resource.url} href={resource.url} target="_blank" rel="noreferrer">{resource.title} · {resource.provider}<ExternalLink size={13}/></a>)}</div>}
           </div>
         </div>)}
         {!roadmap.steps.length && <div className="empty"><CircleCheck/><h3>No skill gaps found</h3><p>You already match every required skill for this role.</p></div>}
@@ -362,7 +365,7 @@ function PublicOnlyRoute({ session, children }) {
 }
 
 function PublicLanding({ session }) {
-  return <div className="auth-shell landing-shell"><header className="topbar"><button className="brand" onClick={() => go('/')}><span className="brand-mark"><Sparkles size={18}/></span>internly<span>.</span></button><div className="landing-actions">{session.user ? <button className="primary compact" onClick={() => go(session.user.role === 'student' ? '/dashboard' : '/admin/dashboard')}>Dashboard <ArrowRight/></button> : <><button className="text-action" onClick={() => go('/login')}>Sign in</button><button className="primary compact" onClick={() => go('/register')}>Create account <ArrowRight/></button></>}</div></header><section className="hero"><div className="eyebrow"><ShieldCheck size={16}/> Risk-scored opportunities, reviewed with care</div><h1>Good internships.<br/><em>Clear growth.</em></h1><p>Build your verified skill profile, compare it with active opportunities, and follow a practical learning roadmap.</p><div className="hero-cta"><button className="primary" onClick={() => go('/register')}>Get started <ArrowRight/></button><button className="secondary hero-secondary" onClick={() => go('/login')}>I already have an account</button></div><div className="trust-row"><span><b>Human review</b> for uncertain listings</span><span><b>Private profiles</b> scoped to your account</span><span><b>Transparent</b> match formulas</span></div></section></div>;
+  return <div className="auth-shell landing-shell"><header className="topbar"><button className="brand" onClick={() => go('/')}><span className="brand-mark"><Sparkles size={18}/></span>internly<span>.</span></button><div className="landing-actions">{session.user ? <button className="primary compact" onClick={() => go(session.user.role === 'student' ? '/dashboard' : '/admin/dashboard')}>Dashboard <ArrowRight/></button> : <><button className="admin-login-action" onClick={() => go('/admin/login')}><ShieldCheck size={15}/> Admin login</button><button className="text-action" onClick={() => go('/login')}>Student sign in</button><button className="primary compact" onClick={() => go('/register')}>Create account <ArrowRight/></button></>}</div></header><section className="hero"><div className="eyebrow"><ShieldCheck size={16}/> Risk-scored opportunities, reviewed with care</div><h1>Good internships.<br/><em>Clear growth.</em></h1><p>Build your verified skill profile, compare it with active opportunities, and follow a practical learning roadmap.</p><div className="hero-cta"><button className="primary" onClick={() => go('/register')}>Get started <ArrowRight/></button><button className="secondary hero-secondary" onClick={() => go('/login')}>I already have an account</button></div><div className="trust-row"><span><b>Human review</b> for uncertain listings</span><span><b>Private profiles</b> scoped to your account</span><span><b>Transparent</b> match formulas</span></div></section></div>;
 }
 
 function LoginPage({ admin = false, onAuthenticated }) {
@@ -489,24 +492,86 @@ function StudentDashboard({ logout }) {
 function MetricPanel({icon,title,items=[],empty,onItemClick}) { return <section className="panel metric-panel"><div className="panel-head"><div><h2>{title}</h2></div>{icon}</div>{items.length?items.map((item,index)=><div className="dashboard-item" key={item._id||index} style={onItemClick?{cursor:'pointer'}:undefined} onClick={onItemClick?()=>onItemClick(item):undefined}><b>{item.internshipId?.title||item.targetRole||'Internship'}</b><span>{item.matchScore!==undefined?`${item.matchScore}% match`:item.internshipId?.companyName||`${item.progressPercentage||0}% complete`}</span></div>):<p className="muted-copy">{empty}</p>}</section>; }
 
 function SkillTools() {
-  const [tab,setTab]=useState('profile'); const [data,setData]=useState(null); const [error,setError]=useState(''); const [input,setInput]=useState('');
+  const [tab,setTab]=useState('profile'); const [data,setData]=useState(null); const [error,setError]=useState(''); const [input,setInput]=useState(''); const [buildingRoadmap,setBuildingRoadmap]=useState(''); const [notice,setNotice]=useState('');
   const load=()=>api('/student/dashboard').then(setData).catch(reason=>setError(reason.message));
   useEffect(()=>{load();},[]);
   const saveSkills=async skills=>{await api('/student/skills',{method:'PUT',body:JSON.stringify({skills})});await load();};
   if(error)return <FullState title="Couldn’t load skill tools" text={error}/>;
   if(!data)return <FullState title="Loading skill tools" text="Fetching your profile, gap reports, and roadmaps."/>;
   const profile=data.profile||{},skills=profile.skills||[],resumeSkills=profile.resumeExtractedSkills||[];
+  const gapReports=(data.recommendedInternships||[]).filter(item=>item.internshipId);
+  const roadmaps=(data.roadmaps||[]).filter(item=>item.internshipId);
   const add=()=>{const name=input.trim();if(!name)return;saveSkills([...skills,{name,normalizedName:name.toLowerCase(),source:'manual'}]);setInput('');};
+  const createRoadmap=async item=>{
+    const internshipId=item.internshipId?._id;
+    if(!internshipId)return;
+    setBuildingRoadmap(item._id);setNotice('');
+    try{await api(`/internships/${internshipId}/roadmap`,{method:'POST'});await load();setTab('roadmap');setNotice('Roadmap generated successfully.');}
+    catch(reason){setNotice(reason.message);}
+    finally{setBuildingRoadmap('');}
+  };
   return <section className="flow-page"><span className="kicker">SKILL TOOLS</span><h1>Turn gaps into a plan.</h1><p className="page-sub">Confirm your skills, understand each match, and follow sequenced learning steps.</p>
     <div className="tool-tabs"><button className={tab==='profile'?'active':''} onClick={()=>setTab('profile')}>Skill profile</button><button className={tab==='gaps'?'active':''} onClick={()=>setTab('gaps')}>Gap report</button><button className={tab==='roadmap'?'active':''} onClick={()=>setTab('roadmap')}>Roadmap</button></div>
+    {notice&&<div className={notice.includes('successfully')?'upload-feedback success':'upload-feedback'} role="status">{notice}</div>}
     {tab==='profile'&&<div className="panel"><div className="panel-head"><div><h2>Confirmed skills</h2><p>Only confirmed skills are used for matching.</p></div><span className="completion">{skills.length} skills</span></div><div className="skill-editor">{skills.map(skill=><span key={skill.normalizedName}>{skill.name}<button onClick={()=>saveSkills(skills.filter(item=>item.normalizedName!==skill.normalizedName))}><X/></button></span>)}</div><div className="add-skill"><input value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>e.key==='Enter'&&add()} placeholder="Add a skill"/><button onClick={add}><Plus/> Add</button></div>{resumeSkills.length>0&&<div className="resume-results"><small>EXTRACTED FROM RESUME</small><div className="candidate-skills">{resumeSkills.map(skill=><button key={skill.normalizedName} disabled={skills.some(item=>item.normalizedName===skill.normalizedName)} onClick={()=>saveSkills([...skills,{...skill,source:'resume'}])}><Plus/> {skill.name} · {Math.round((skill.confidenceScore||0)*100)}%</button>)}</div></div>}</div>}
-    {tab==='gaps'&&<div className="tool-list">{data.recommendedInternships?.map(item=><article className="panel gap-card" key={item._id} onClick={()=>go(`/internships/${item.internshipId?._id}`)}><div className="gap-score">{item.matchScore}%</div><div><h3>{item.internshipId?.title||'Internship match'}</h3><p>{item.internshipId?.companyName}</p><div className="gap-columns"><span><b>Missing</b>{item.missingSkills?.join(', ')||'None'}</span><span><b>Underdeveloped</b>{item.underdevelopedSkills?.join(', ')||'None'}</span></div></div><ChevronRight/></article>)}{!data.recommendedInternships?.length&&<div className="empty"><Sparkles/><h3>No gap reports yet</h3><p>Open a verified internship and calculate your match.</p><button className="primary" onClick={()=>go('/discover')}>Search internships <ArrowRight/></button></div>}</div>}
-    {tab==='roadmap'&&<div className="tool-list">{data.roadmaps?.map(item=><article className="panel roadmap-summary" key={item._id} onClick={()=>go(`/roadmap/${item.internshipId?._id}`)}><Route/><div><h3>{item.targetRole}</h3><p>{item.estimatedDuration} · {item.missingSkills?.join(', ')}</p><div className="progress-line"><i style={{width:`${item.progressPercentage||0}%`}}/></div></div><b>{item.progressPercentage||0}%</b></article>)}{!data.roadmaps?.length&&<div className="empty"><Route/><h3>No roadmaps yet</h3><p>Generate one from an internship gap report.</p></div>}</div>}
+    {tab==='gaps'&&<div className="tool-list">{gapReports.map(item=>{
+      const hasGaps=(item.missingSkills?.length||0)+(item.underdevelopedSkills?.length||0)>0;
+      return <article className="panel gap-card" key={item._id}><div className="gap-score">{item.matchScore}%</div><div><h3>{item.internshipId.title}</h3><p>{item.internshipId.companyName}</p><div className="gap-columns"><span><b>Missing</b>{item.missingSkills?.join(', ')||'None'}</span><span><b>Underdeveloped</b>{item.underdevelopedSkills?.join(', ')||'None'}</span></div><div className="gap-actions"><button className="secondary" onClick={()=>go(`/internships/${item.internshipId._id}`)}>View internship</button>{hasGaps?<button className="primary" disabled={buildingRoadmap===item._id} onClick={()=>createRoadmap(item)}>{buildingRoadmap===item._id?'Generating…':'Generate roadmap'} <Route size={15}/></button>:<span className="gap-complete"><CircleCheck size={15}/> No roadmap needed</span>}</div></div></article>;
+    })}{!gapReports.length&&<div className="empty"><Sparkles/><h3>No gap reports yet</h3><p>Open a verified internship and calculate your match.</p><button className="primary" onClick={()=>go('/discover')}>Search internships <ArrowRight/></button></div>}</div>}
+    {tab==='roadmap'&&<div className="tool-list">{roadmaps.map(item=><article className="panel roadmap-summary" key={item._id} onClick={()=>go(`/roadmap/${item.internshipId._id}`)}><Route/><div><h3>{item.targetRole}</h3><p>{item.estimatedDuration} · {item.missingSkills?.join(', ')}</p><div className="progress-line"><i style={{width:`${item.progressPercentage||0}%`}}/></div></div><b>{item.progressPercentage||0}%</b></article>)}{!roadmaps.length&&<div className="empty"><Route/><h3>No roadmaps yet</h3><p>Open the Gap report tab and generate one for a role with missing skills.</p></div>}</div>}
   </section>;
 }
 
 const ACTIVE_JOBS_STORAGE_KEY = 'internly.activeScrapeJobs';
-const TERMINAL_JOB_STATUSES = ['completed', 'partially_completed', 'failed', 'cancelled'];
+const TERMINAL_JOB_STATUSES = ['completed', 'partially_completed', 'failed', 'blocked', 'cancelled'];
+
+// How each integration state is presented. A source is never shown as working
+// unless its integration is actually available and connected.
+const INTEGRATION_LABELS = {
+  available: { label: 'Available', className: 'integration-available' },
+  requires_credentials: { label: 'API authorization required', className: 'integration-credentials' },
+  restricted: { label: 'Restricted', className: 'integration-restricted' },
+  broken: { label: 'Failed', className: 'integration-broken' },
+  disabled: { label: 'Disabled', className: 'integration-disabled' }
+};
+
+function IntegrationStatus({ source }) {
+  const state = INTEGRATION_LABELS[source.integrationStatus] || INTEGRATION_LABELS.disabled;
+  return <div className="integration-status">
+    <span className={`integration-badge ${state.className}`}>{state.label}</span>
+    {source.integrationMessage && <small className="integration-message">{source.integrationMessage}</small>}
+  </div>;
+}
+
+/** Result of the admin "Test Connection" button - always the real outcome. */
+function TestConnectionResult({ result }) {
+  if (!result) return null;
+  if (result.pending) return <p className="test-result"><small>Testing connection…</small></p>;
+  if (!result.success) {
+    return <div className="test-result test-result-fail">
+      <b><TriangleAlert size={13}/> {result.source}: not connected</b>
+      <small>{result.reason}</small>
+    </div>;
+  }
+  return <div className="test-result test-result-ok">
+    <b><Check size={13}/> {result.source}: HTTP {result.responseStatus}</b>
+    <small>{result.listingsDetected} listings detected · {result.internshipsDetected} internships detected · nothing saved</small>
+    {result.sampleListings?.length > 0 && <ul className="test-samples">
+      {result.sampleListings.map(item => <li key={item.applicationUrl}>{item.title}{item.location ? ` — ${item.location}` : ''}</li>)}
+    </ul>}
+  </div>;
+}
+
+/** Live per-source log lines streamed from the job, exactly as the backend recorded them. */
+function ScrapeJobLogs({ logs }) {
+  if (!logs?.length) return null;
+  const icon = level => (level === 'error' ? '✗' : level === 'warning' ? '⚠' : '✓');
+  return <ul className="scrape-log">
+    {logs.map((entry, index) => <li key={index} className={`scrape-log-${entry.level}`}>
+      <span>{icon(entry.level)}</span> {entry.message}
+    </li>)}
+  </ul>;
+}
 
 function loadStoredActiveJobs() {
   try { return JSON.parse(localStorage.getItem(ACTIVE_JOBS_STORAGE_KEY) || '{}'); } catch { return {}; }
@@ -521,6 +586,9 @@ function ScrapeJobProgress({ job }) {
     completed: `Scraping completed successfully. ${job.itemsFound} listings found, ${job.itemsInserted} new, ${job.itemsUpdated} updated, ${job.duplicatesFound} duplicates, ${job.itemsFlagged} flagged for review.`,
     partially_completed: `Scraping completed with some errors. ${job.itemsInserted} new, ${job.itemsUpdated} updated, ${job.duplicatesFound} duplicates, ${job.itemsFlagged} flagged.`,
     failed: 'Scraping failed to collect any usable listings.',
+    // Distinct from a failure: the source was never contacted because robots.txt,
+    // its terms, or missing credentials disallow it.
+    blocked: 'This source was not contacted - automated collection is not permitted or not authorized.',
     cancelled: 'Scraping job was cancelled.'
   }[job.status];
 
@@ -540,6 +608,7 @@ function ScrapeJobProgress({ job }) {
     </div>
     {job.errorMessage && <p className="scrape-error"><TriangleAlert size={13}/> {job.errorMessage}</p>}
     {isTerminal && summary && <p className="scrape-summary">{summary}</p>}
+    <ScrapeJobLogs logs={job.logs}/>
   </div>;
 }
 
@@ -549,6 +618,7 @@ function AdminSources() {
   const [jobStatuses,setJobStatuses]=useState({});
   const [startingSourceId,setStartingSourceId]=useState(null);
   const [startingAll,setStartingAll]=useState(false);
+  const [testResults,setTestResults]=useState({});
 
   const load=()=>Promise.all([api('/admin/scrape-sources'),api('/admin/internships/flagged')]).then(([a,b])=>{setSources(a.sources);setFlags(b.internships);}).catch(reason=>setError(reason.message));
   useEffect(()=>{load();},[]);
@@ -561,7 +631,15 @@ function AdminSources() {
     if (!jobIds.length) return undefined;
     let cancelled = false;
     const poll = async () => {
-      const results = await Promise.all(jobIds.map(jobId => api(`/admin/scrape-jobs/${jobId}`).catch(() => null)));
+      // Progress counters and the source's own log lines are fetched together so the
+      // admin sees the real per-source output, not a summary generated in the browser.
+      const results = await Promise.all(jobIds.map(async jobId => {
+        const [job, logs] = await Promise.all([
+          api(`/admin/scrape-jobs/${jobId}`).catch(() => null),
+          api(`/admin/scrape-jobs/${jobId}/logs`).catch(() => null)
+        ]);
+        return job ? { ...job, logs: logs?.logs || [] } : null;
+      }));
       if (cancelled) return;
       setJobStatuses(current => {
         const next = { ...current };
@@ -609,6 +687,24 @@ function AdminSources() {
     }
   };
 
+  /**
+   * Makes one real request against the source and reports what came back. Saves
+   * nothing, so it is safe to run against any source at any time.
+   */
+  const testConnection = async source => {
+    setTestResults(current => ({ ...current, [source._id]: { pending: true } }));
+    try {
+      const result = await api(`/admin/scrape-sources/${source._id}/test`, { method: 'POST' });
+      setTestResults(current => ({ ...current, [source._id]: result }));
+      await load();
+    } catch (reason) {
+      setTestResults(current => ({
+        ...current,
+        [source._id]: { success: false, source: source.name, reason: reason.message || 'The connection test could not be completed.' }
+      }));
+    }
+  };
+
   const runAll = async () => {
     if (!window.confirm('Run every enabled, approved scraper now?')) return;
     setStartingAll(true); setNotice('');
@@ -631,22 +727,39 @@ function AdminSources() {
   if(error)return <FullState title="Couldn’t load source management" text={error}/>;
   if(!sources||!flags)return <FullState title="Loading source management" text="Fetching source configuration and review queue."/>;
 
-  const runnableCount = sources.filter(source => source.isEnabled && source.robotsTxtAllowed && source.termsReviewed).length;
+  const runnableCount = sources.filter(source =>
+    source.isEnabled && source.robotsTxtAllowed && source.termsReviewed && source.integrationStatus === 'available').length;
 
   return <section className="flow-page"><span className="kicker">SOURCE MANAGEMENT</span><h1>Control what reaches students.</h1><p className="page-sub">A listing becomes visible only after its verification status is approved.</p>{notice&&<div className="upload-feedback" role="status">{notice}</div>}
     <div className="admin-flow-grid"><div className="panel"><div className="panel-head"><div><h2>Scrape sources</h2><p>Enable only after robots.txt and terms review.</p></div><button className="filter-btn" type="button" disabled={startingAll || !runnableCount} onClick={runAll}>{startingAll ? 'Starting...' : 'Run All Enabled Scrapers'}</button></div><div className="source-table">{sources.map(source=>{
       const jobId = activeJobs[source._id];
       const job = jobId ? jobStatuses[jobId] : null;
       const isBusy = Boolean(job && !TERMINAL_JOB_STATUSES.includes(job.status));
+      const isAvailable = source.integrationStatus === 'available';
       return <div className="source-row" key={source._id}>
-        <div><b>{source.name}</b><small>{source.sourceType} · {source.adapter} · {source.baseUrl}</small>{job && <ScrapeJobProgress job={job}/>}</div>
+        <div>
+          <b>{source.name}</b>
+          <small>{source.sourceType} · {source.adapter} · {source.baseUrl}</small>
+          <IntegrationStatus source={source}/>
+          <TestConnectionResult result={testResults[source._id]}/>
+          {job && <ScrapeJobProgress job={job}/>}
+        </div>
         <label className="source-toggle"><input type="checkbox" checked={source.isEnabled} onChange={e=>updateSource(source,{isEnabled:e.target.checked})}/> Enabled</label>
-        <button
-          type="button"
-          className="filter-btn"
-          onClick={() => runSource(source)}
-          disabled={!source.isEnabled || !source.robotsTxtAllowed || !source.termsReviewed || startingSourceId === source._id || isBusy}
-        >{startingSourceId === source._id ? 'Starting...' : isBusy ? 'Scraping...' : 'Run Scraper'}</button>
+        <div className="source-actions">
+          {/* Available for every source, including restricted ones: the test is how
+              an admin confirms the restriction is still what the site reports. */}
+          <button type="button" className="filter-btn" onClick={() => testConnection(source)}
+            disabled={testResults[source._id]?.pending}>
+            {testResults[source._id]?.pending ? 'Testing...' : 'Test Connection'}
+          </button>
+          <button
+            type="button"
+            className="filter-btn"
+            onClick={() => runSource(source)}
+            disabled={!source.isEnabled || !isAvailable || !source.robotsTxtAllowed || !source.termsReviewed || startingSourceId === source._id || isBusy}
+            title={isAvailable ? undefined : source.integrationMessage}
+          >{startingSourceId === source._id ? 'Starting...' : isBusy ? 'Scraping...' : 'Run Scraper'}</button>
+        </div>
       </div>;
     })}</div></div>
     <div className="panel"><div className="panel-head"><div><h2>Flagged review queue</h2><p>Review evidence before publishing.</p></div><span className="count">{flags.length} pending</span></div><div className="review-list">{flags.map(item=><article className="review-card" key={item._id}><div><span className="risk">{item.verificationScore}/100</span><h3>{item.title}</h3><p>{item.companyName}</p></div><small>{item.verificationExplanation}</small><div className="review-signals">{item.verificationSignals?.map(signal=><span key={signal.code}>{signal.label}</span>)}</div><div className="review-actions"><button className="secondary" onClick={()=>review(item,'reject')}><X/> Reject</button><button className="primary" onClick={()=>review(item,'approve')}><Check/> Approve</button></div></article>)}{!flags.length&&<div className="empty"><CircleCheck/><h3>Review queue cleared</h3><p>No flagged internships are waiting.</p></div>}</div></div></div>

@@ -58,9 +58,18 @@ export function normalizeListing(raw, source) {
     currency: raw.currency || 'INR',
     applicationDeadline: parseDate(raw.applicationDeadline),
     applicationUrl,
-    canonicalApplicationUrl: canonicalizeUrl(raw.applicationUrl, source.baseUrl),
+    // Adapters that can resolve an opening back to the employer's own careers page
+    // pass `canonicalApplicationUrl` explicitly; otherwise we canonicalise the
+    // application URL we were given.
+    canonicalApplicationUrl: canonicalizeUrl(raw.canonicalApplicationUrl || raw.applicationUrl, source.baseUrl),
     sourceName: source.name,
     sourceUrl: safeUrl(raw.sourceUrl || source.baseUrl, source.baseUrl),
+    // Where the opening was originally advertised, when we collected it elsewhere.
+    originalPlatform: raw.originalPlatform || source.originalPlatform || undefined,
+    // Portals we may not collect from, kept as references only.
+    externalReferences: (raw.externalReferences || [])
+      .map(reference => ({ source: reference.source, url: safeUrl(reference.url, source.baseUrl) }))
+      .filter(reference => reference.source && reference.url),
     // Left undefined (not null) when absent: this field sits in a sparse unique
     // index with sourceName, and an explicit null would collide across every
     // listing from a source that doesn't publish stable external IDs.
