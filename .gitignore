@@ -26,6 +26,7 @@ __pycache__/
 
 # Logs and databases
 *.log
+*.rdb
 *.sqlite
 data/db/
 

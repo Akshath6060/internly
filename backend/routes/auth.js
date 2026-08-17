@@ -8,6 +8,7 @@ import { authenticateUser } from '../middleware/auth.js';
 import { validateRequest } from '../middleware/validate.js';
 import { asyncHandler, created, fail, ok } from '../utils/http.js';
 import { createAccessToken, createRefreshToken, hashPassword, hashToken, passwordPattern, refreshCookieOptions, studentRefreshCookie, verifyPassword } from '../services/authService.js';
+import { calculateProfileCompletion } from '../services/profileCompletionService.js';
 
 export const authRouter = Router();
 const loginRules = [body('email').isEmail().normalizeEmail(), body('password').isString().notEmpty()];
@@ -34,11 +35,12 @@ authRouter.post('/register', [
     role: 'student', phone: req.body.phone, institution: req.body.institution,
     course: req.body.course, graduationYear: req.body.graduationYear
   });
-  await StudentProfile.create({
+  const profile = await StudentProfile.create({
     userId: user._id,
-    education: [{ institution: user.institution, course: user.course, graduationYear: user.graduationYear }],
-    profileCompletion: 35
+    education: [{ institution: user.institution, course: user.course, graduationYear: user.graduationYear }]
   });
+  profile.profileCompletion = calculateProfileCompletion(profile);
+  await profile.save();
   return created(res, { user }, 'Registration successful. Please sign in.');
 }));
 

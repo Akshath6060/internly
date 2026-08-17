@@ -152,4 +152,4 @@ Tests use fixtures/unit inputs and never contact live scrape targets. Expand int
 - Domain age, redirect-chain reputation, and official-career cross-post checks need approved external data providers.
 - The MiniLM model downloads on first use unless pre-cached.
 - Email delivery, two-factor verification, Redis/BullMQ workers, malware scanning, and production file storage are integration points, not bundled services.
-- Existing development mock files remain only as parser fixtures and are not loaded or seeded at runtime.
+- Stored parser fixtures are used only by tests and are not loaded or seeded at runtime.

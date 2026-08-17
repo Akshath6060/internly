@@ -8,10 +8,11 @@ import axios from 'axios';
 import { config } from '../config.js';
 import { authenticateUser, requireStudent } from '../middleware/auth.js';
 import { validateRequest } from '../middleware/validate.js';
-import { Internship, Resume, Roadmap, SavedInternship, SkillMatch, SkillTaxonomy, StudentProfile } from '../models.js';
+import { Internship, Resume, Roadmap, SavedInternship, SkillMatch, SkillTaxonomy, StudentProfile, User } from '../models.js';
 import { asyncHandler, created, fail, ok } from '../utils/http.js';
 import { calculateMatch } from '../services/matchService.js';
 import { generateRoadmap } from '../services/roadmapService.js';
+import { calculateProfileCompletion, getProfileCompletionCriteria } from '../services/profileCompletionService.js';
 
 export const studentRouter = Router();
 studentRouter.use(authenticateUser, requireStudent);
@@ -32,7 +33,6 @@ const upload = multer({
   storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => cb(acceptedMimes.includes(file.mimetype) ? null : new Error('Only genuine PDF and DOCX files are accepted.'), acceptedMimes.includes(file.mimetype))
 });
-const calculateCompletion = profile => Math.min(100, [profile.headline, profile.bio, profile.location, profile.skills.length, profile.education.length, profile.projects.length, profile.resumeId].filter(Boolean).length * 14);
 const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export function matchSkillsFromCatalog(text, taxonomy = []) {
@@ -67,13 +67,37 @@ async function extractSkillsLocally(text) {
 studentRouter.get('/profile', asyncHandler(async (req, res) => ok(res, { user: req.user, profile: await StudentProfile.findOne({ userId: req.user._id }).populate('resumeId') })));
 studentRouter.put('/profile', [
   body('headline').optional().trim().isLength({ max: 160 }), body('bio').optional().trim().isLength({ max: 2000 }),
-  body('minimumStipend').optional().isFloat({ min: 0 })
+  body('location').optional().trim().isLength({ max: 160 }), body('minimumStipend').optional().isFloat({ min: 0 }),
+  body('fullName').optional().trim().isLength({ min: 2, max: 120 }), body('phone').optional().trim().isLength({ max: 30 }),
+  body('institution').optional().trim().isLength({ max: 160 }), body('course').optional().trim().isLength({ max: 120 }),
+  body('graduationYear').optional().isInt({ min: 2000, max: 2200 }), body('preferredWorkModes.*').optional().isIn(['remote', 'hybrid', 'onsite'])
 ], validateRequest, asyncHandler(async (req, res) => {
   const allowed = ['headline', 'bio', 'location', 'interests', 'preferredRoles', 'preferredLocations', 'preferredWorkModes', 'minimumStipend', 'education', 'projects', 'certifications'];
   const updates = Object.fromEntries(allowed.filter(key => req.body[key] !== undefined).map(key => [key, req.body[key]]));
   const profile = await StudentProfile.findOneAndUpdate({ userId: req.user._id }, updates, { new: true, upsert: true, runValidators: true });
-  profile.profileCompletion = calculateCompletion(profile); await profile.save();
-  return ok(res, { profile });
+  profile.profileCompletion = calculateProfileCompletion(profile); await profile.save();
+  const userFields = ['fullName', 'phone', 'institution', 'course', 'graduationYear'];
+  const userUpdates = Object.fromEntries(userFields.filter(key => req.body[key] !== undefined).map(key => [key, req.body[key]]));
+  const user = Object.keys(userUpdates).length
+    ? await User.findByIdAndUpdate(req.user._id, userUpdates, { new: true, runValidators: true })
+    : req.user;
+
+  let recalculatedMatches = 0;
+  let refreshedRoadmaps = 0;
+  if (req.body.projects !== undefined) {
+    const existingMatches = await SkillMatch.find({ userId: req.user._id });
+    for (const existingMatch of existingMatches) {
+      const internship = await Internship.findOne({ _id: existingMatch.internshipId, verificationStatus: 'verified', isActive: true });
+      if (!internship) continue;
+      const refreshedMatch = await calculateMatch(req.user._id, profile, internship);
+      recalculatedMatches += 1;
+      if (await Roadmap.exists({ userId: req.user._id, internshipId: internship._id })) {
+        await generateRoadmap(req.user._id, internship, refreshedMatch);
+        refreshedRoadmaps += 1;
+      }
+    }
+  }
+  return ok(res, { user, profile, recalculatedMatches, refreshedRoadmaps });
 }));
 studentRouter.get('/skills', asyncHandler(async (req, res) => {
   const profile = await StudentProfile.findOne({ userId: req.user._id });
@@ -82,7 +106,7 @@ studentRouter.get('/skills', asyncHandler(async (req, res) => {
 studentRouter.put('/skills', [body('skills').isArray({ max: 100 }), body('skills.*.name').trim().notEmpty()], validateRequest, asyncHandler(async (req, res) => {
   const skills = req.body.skills.map(skill => ({ ...skill, normalizedName: skill.normalizedName || skill.name.toLowerCase(), source: skill.source || 'manual' }));
   const profile = await StudentProfile.findOneAndUpdate({ userId: req.user._id }, { skills, confirmedSkills: skills }, { new: true, upsert: true, runValidators: true });
-  profile.profileCompletion = calculateCompletion(profile); await profile.save();
+  profile.profileCompletion = calculateProfileCompletion(profile); await profile.save();
 
   // Matches are persisted snapshots, so changing the confirmed skill profile must
   // refresh them. Otherwise gap counts and already-generated roadmaps remain stale.
@@ -120,6 +144,8 @@ studentRouter.post('/resume', upload.single('resume'), asyncHandler(async (req, 
     return fail(res, 422, 'RESUME_PARSE_FAILED', 'The resume could not be read. Try exporting it as a standard PDF or DOCX file.');
   }
   if (!text.trim()) return fail(res, 422, 'EMPTY_RESUME', 'No readable text was found. Scanned PDFs need OCR before upload.');
+  const existingProfile = await StudentProfile.findOne({ userId: req.user._id });
+  const previousResumeId = existingProfile?.resumeId;
   const resume = await Resume.create({
     userId: req.user._id, originalFileName: req.file.originalname,
     storedFileName: `${crypto.randomUUID()}${req.file.mimetype === 'application/pdf' ? '.pdf' : '.docx'}`,
@@ -141,8 +167,9 @@ studentRouter.post('/resume', upload.single('resume'), asyncHandler(async (req, 
     { resumeId: resume._id, resumeExtractedSkills: resume.extractedSkills },
     { upsert: true, new: true }
   );
-  profile.profileCompletion = calculateCompletion(profile);
+  profile.profileCompletion = calculateProfileCompletion(profile);
   await profile.save();
+  if (previousResumeId && String(previousResumeId) !== String(resume._id)) await Resume.deleteOne({ _id: previousResumeId, userId: req.user._id });
   return created(res, { resume, extractedSkills: resume.extractedSkills }, `Resume processed. ${resume.extractedSkills.length} skills found.`);
 }));
 studentRouter.get('/saved-internships', asyncHandler(async (req, res) => ok(res, { items: await SavedInternship.find({ userId: req.user._id }).populate('internshipId') })));
@@ -162,9 +189,17 @@ studentRouter.get('/dashboard', asyncHandler(async (req, res) => {
   ]);
   // Population returns null when an internship was removed by a later scrape or
   // cleanup. Never expose those orphaned entries as clickable reports.
+  if (profile) {
+    const currentCompletion = calculateProfileCompletion(profile);
+    if (profile.profileCompletion !== currentCompletion) {
+      profile.profileCompletion = currentCompletion;
+      await profile.save();
+    }
+  }
   return ok(res, {
     user: req.user,
     profile,
+    profileCompletionCriteria: getProfileCompletionCriteria(profile || {}),
     savedInternships: saved.filter(item => item.internshipId),
     roadmaps: roadmaps.filter(item => item.internshipId),
     recommendedInternships: matches.filter(item => item.internshipId),
