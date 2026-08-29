@@ -144,6 +144,19 @@ PYTHONPATH=backend/ai_service python -m unittest discover backend/ai_service/tes
 npm run build --prefix frontend
 ```
 
+Run the complete release gate from the repository root with `npm run check`.
+
+## Production operation
+
+- Run the API with `NODE_ENV=production`; startup rejects missing MongoDB/CORS settings, weak or reused JWT secrets, non-HTTPS browser origins, and invalid numeric tuning values.
+- Run the AI service behind a production WSGI server, for example `gunicorn --chdir backend/ai_service --workers 2 --threads 4 --timeout 120 --bind 0.0.0.0:5000 app:app`.
+- Build the browser app with `VITE_API_URL` set to the public HTTPS API URL, then serve `frontend/dist` from a CDN or static host with SPA fallback to `index.html`.
+- Run the scraper worker separately with `NODE_ENV=production npm run worker --prefix backend`; the API intentionally does not run its development cron scheduler in production.
+- Configure the platform to use `/api/health/live` for liveness and `/api/health/ready` for readiness. Allow at least 10 seconds for graceful shutdown.
+- Terminate TLS at the load balancer or edge proxy. Keep MongoDB, Redis, and the AI service on private networks, enable backups, and supply secrets through the hosting platform rather than files.
+
+The checked-in Sites project can host the frontend only. A production API, MongoDB, Redis, AI-service URL, and hosted secrets must exist before the full application can be published.
+
 Tests use fixtures/unit inputs and never contact live scrape targets. Expand integration tests with `mongodb-memory-server` in CI where binary downloads are permitted.
 
 ## Known limitations

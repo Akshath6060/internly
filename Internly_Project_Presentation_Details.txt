@@ -1,0 +1,1096 @@
+INTERNLY — COMPLETE PROJECT PRESENTATION DETAILS
+================================================
+
+PROJECT TITLE
+-------------
+Internly
+Verified Internship Discovery, Skill-Gap Analysis, and Personalized Learning Roadmaps
+
+Technology stack: React, Vite, Express.js, MongoDB, Mongoose, Flask, Python NLP,
+Redis/BullMQ, and automated internship-source adapters.
+
+
+1. PROBLEM STATEMENT
+--------------------
+Students experience several problems while searching for internships:
+
+- Internship listings are distributed across many platforms.
+- Some listings are expired, duplicated, misleading, or potentially fraudulent.
+- Students often do not know whether their skills match a particular role.
+- Existing portals rarely explain exactly which skills a student is missing.
+- Learning suggestions are often generic rather than internship-specific.
+- Administrators lack a centralized system for managing sources, verification,
+  scraping jobs, and flagged listings.
+
+Internly addresses these problems by combining internship discovery, verification,
+resume analysis, skill matching, and learning-roadmap generation in one platform.
+
+
+2. PROPOSED SOLUTION
+--------------------
+Internly provides:
+
+- Secure student and administrator authentication.
+- Aggregated internship listings from approved sources.
+- Internship normalization, classification, and deduplication.
+- Risk-based internship verification.
+- PDF and DOCX resume parsing.
+- Resume skill extraction and student confirmation.
+- Internship-specific skill-match calculation.
+- Missing and underdeveloped skill identification.
+- Personalized, deterministic learning roadmaps.
+- Saved internships and external application links.
+- Admin-controlled source management and scraping.
+- Scraping progress, logs, retries, and status monitoring.
+- Analytics for in-demand skills and common student gaps.
+
+
+3. PRIMARY USERS
+----------------
+STUDENT FEATURES
+
+- Register and sign in securely.
+- Create and update a profile.
+- Update personal, academic, and preference details.
+- Upload or replace a PDF/DOCX resume.
+- Review extracted skills before confirming them.
+- Search and filter verified internships.
+- Save internships.
+- Open the official company application link.
+- Calculate an internship match score.
+- View exact, semantic, missing, and underdeveloped skills.
+- Generate a personalized learning roadmap.
+- Retain roadmap progress when gaps are recalculated.
+
+ADMINISTRATOR FEATURES
+
+- Use a separate administrator login flow.
+- View platform health and operational metrics.
+- Manage internship sources.
+- Enable or disable permitted sources.
+- Test source connectivity.
+- Trigger scraping jobs.
+- Monitor job progress and logs.
+- Review flagged internships.
+- Approve or reject listings.
+- View demand and skill-gap analytics.
+- Access audit records for important administrative actions.
+
+
+4. HIGH-LEVEL SYSTEM ARCHITECTURE
+---------------------------------
+
+React/Vite Frontend
+        |
+        | HTTPS / JSON REST API
+        v
+Node.js + Express Backend
+        |
+        +------------------+--------------------+
+        |                  |                    |
+        v                  v                    v
+MongoDB + Mongoose    Flask AI Service     Scraper System
+                                                |
+                                                v
+                                          Redis + BullMQ
+
+FRONTEND RESPONSIBILITIES
+
+- Student and admin user interfaces.
+- Authentication forms and protected screens.
+- Internship search and detail views.
+- Skill confirmation and profile editing.
+- Match, gap report, and roadmap presentation.
+- Admin source management and analytics.
+
+EXPRESS BACKEND RESPONSIBILITIES
+
+- Authentication and authorization.
+- REST API endpoints.
+- User, profile, internship, and roadmap business logic.
+- Database access through Mongoose.
+- Scraper orchestration.
+- Verification and deduplication.
+- Communication with the Python AI service.
+
+FLASK AI SERVICE RESPONSIBILITIES
+
+- Resume parsing endpoints.
+- Skill extraction and normalization.
+- Semantic skill matching.
+- Deterministic roadmap recommendations.
+
+
+5. TECHNOLOGY STACK
+-------------------
+Frontend:
+- React 19: component-based user interface.
+- Vite: development server and production bundling.
+- Lucide React: consistent UI icons.
+- Responsive CSS: phone, tablet, laptop, desktop, and wide-screen support.
+
+Backend:
+- Node.js: JavaScript runtime.
+- Express.js: REST API framework.
+- Express Validator: request validation.
+- JWT: access and refresh token authentication.
+- bcrypt: password hashing.
+- Helmet: security headers.
+- CORS: controlled frontend access.
+- Multer: resume upload handling.
+
+Database:
+- MongoDB: document database.
+- Mongoose: schema definitions, validation, relationships, indexes, and queries.
+
+AI and NLP:
+- Python and Flask.
+- spaCy phrase matching.
+- Sentence Transformers using all-MiniLM-L6-v2.
+- scikit-learn cosine similarity.
+- PyMuPDF and python-docx for resume parsing.
+
+Scraping:
+- Axios for HTTP requests.
+- Cheerio for HTML parsing.
+- Puppeteer for permitted JavaScript-rendered sources.
+- RSS Parser for feeds.
+- node-cron for development scheduling.
+- BullMQ and Redis for queued background work.
+
+Testing:
+- Node.js built-in test runner.
+- Python unittest.
+- Vite production build verification.
+
+
+6. FRONTEND ARCHITECTURE
+------------------------
+The frontend is a React single-page application.
+
+STUDENT SCREENS
+
+- Public landing page.
+- Student registration and login.
+- Student dashboard.
+- Profile editor.
+- Internship discovery.
+- Internship detail.
+- Saved internships.
+- Skill tools.
+- Gap report.
+- Personalized roadmap.
+
+ADMIN SCREENS
+
+- Admin login.
+- Admin dashboard.
+- Internship source management.
+- Scraping status and logs.
+- Flagged internship review.
+- Analytics.
+
+RESPONSIVE DESIGN
+
+- Adaptive navigation for mobile and tablet screens.
+- Responsive cards and grids.
+- Mobile-friendly forms and buttons.
+- Touch-friendly action targets.
+- Responsive side panels and modals.
+- Layout protection against horizontal overflow.
+
+
+7. BACKEND ARCHITECTURE
+-----------------------
+ROUTES
+
+- auth.js: registration, login, logout, refresh, and password recovery.
+- student.js: profile, resume, confirmed skills, dashboard, and saved items.
+- internships.js: search, detail, match, and roadmap endpoints.
+- admin.js: moderation, users, analytics, sources, logs, and metrics.
+- adminScraperRoutes.js: scraper execution and job monitoring.
+
+SERVICES
+
+- authService: password and token operations.
+- matchService: skill matching and persistence.
+- roadmapService: roadmap construction and synchronization.
+- profileCompletionService: profile criteria and percentage calculation.
+- internshipVerificationService: evidence-based risk scoring.
+- internshipDeduplicationService: duplicate detection.
+- scraperService: scrape-job execution and persistence.
+
+SUPPORTING LAYERS
+
+- Mongoose models.
+- Authentication and role middleware.
+- Validation middleware.
+- Scraper adapters and factory.
+- Queue and worker code.
+- Seed and data-maintenance scripts.
+
+
+8. STUDENT DATA FLOW
+--------------------
+1. Student registers.
+2. User and StudentProfile documents are created in MongoDB.
+3. Student signs in and receives a short-lived access token.
+4. A refresh token is stored in an HTTP-only cookie.
+5. Student updates personal, academic, project, and preference details.
+6. Student uploads a PDF or DOCX resume.
+7. Backend validates the file type, signature, and size.
+8. Resume text is extracted.
+9. Text is sent to the Flask AI service.
+10. Extracted skill suggestions are returned.
+11. Student confirms selected skills.
+12. Confirmed skills are stored in StudentProfile.
+13. Student opens an internship and requests a match.
+14. Backend compares the student profile with internship requirements.
+15. SkillMatch is saved in MongoDB.
+16. Missing skills are used to create a Roadmap.
+
+Only confirmed skills affect internship matching. Resume-detected skills remain
+suggestions until explicitly confirmed by the student.
+
+
+9. AUTHENTICATION DATA FLOW
+---------------------------
+1. User submits email and password.
+2. Express Validator validates the request.
+3. MongoDB is queried for the user.
+4. bcrypt verifies the password hash.
+5. A short-lived JWT access token is returned.
+6. A refresh token is delivered through an HTTP-only cookie.
+7. Only a hash of the refresh token is stored in MongoDB.
+8. Refresh tokens are rotated when used.
+
+SECURITY FEATURES
+
+- bcrypt password hashing.
+- Short-lived access tokens.
+- Rotated refresh tokens.
+- Hashed refresh-token storage.
+- HTTP-only refresh cookies.
+- Student/admin cookie separation.
+- Role-based access control.
+- Account lockout after repeated failed attempts.
+- Generic login errors to reduce account enumeration.
+- Rate limiting, security headers, CORS, and query sanitization.
+
+
+10. DATABASE TECHNOLOGY
+-----------------------
+Internly uses MongoDB with Mongoose.
+
+WHY MONGODB
+
+- Flexible structure for data arriving from different internship sources.
+- Natural support for nested profile, skill, verification, and roadmap documents.
+- Efficient JSON-based integration with Node.js.
+- Text search and compound indexes.
+- Suitable for evolving source metadata and scraping configurations.
+
+MONGOOSE PROVIDES
+
+- Schema definitions.
+- Field and enum validation.
+- Default values.
+- Document references.
+- Unique and compound indexes.
+- Query and update methods.
+- Automatic timestamps.
+
+
+11. MAIN DATABASE COLLECTIONS
+-----------------------------
+USER
+
+- Full name and email.
+- Password hash.
+- Student/admin role.
+- Phone number.
+- Institution, course, and graduation year.
+- Account status.
+- Failed login counters and lockout time.
+- Hashed refresh tokens.
+- Password-reset information.
+
+STUDENTPROFILE
+
+- Headline, bio, and location.
+- Confirmed skills.
+- Resume-extracted skills.
+- Preferred roles, locations, work modes, and stipend.
+- Education, projects, and certifications.
+- Resume reference.
+- Profile-completion percentage.
+
+RESUME
+
+- Original and internal filenames.
+- MIME type and file size.
+- Private extracted text.
+- Extracted skills.
+- Processing status and errors.
+- Upload time.
+
+INTERNSHIP
+
+- Title and company.
+- Description.
+- Location and work mode.
+- Duration and stipend.
+- Required and preferred skills.
+- Application URL and deadline.
+- Source attribution and external ID.
+- Verification score and status.
+- Content hash and canonical URL.
+- Publication and active state.
+
+SCRAPESOURCE
+
+- Source name and URL.
+- Source and adapter type.
+- Enable/disable status.
+- Integration status and message.
+- robots.txt and terms review.
+- Request delay and pagination.
+- Selectors and query settings.
+- Credential and authorization requirements.
+
+SCRAPEJOB AND SCRAPEJOBLOG
+
+- Job lifecycle and timestamps.
+- Found, inserted, updated, duplicated, and flagged counts.
+- Errors and detailed logs.
+- Administrator who triggered the job.
+
+SKILLMATCH
+
+- User and internship references.
+- Match score.
+- Exact and semantic matches.
+- Missing required and preferred skills.
+- Underdeveloped skills.
+- Explanation and model version.
+- Calculation timestamp.
+
+ROADMAP
+
+- User and internship references.
+- Target role and missing skills.
+- Ordered learning steps.
+- Prerequisites and learning resources.
+- Estimated hours and mini-projects.
+- Step completion and overall progress.
+
+OTHER COLLECTIONS
+
+- SavedInternship.
+- SkillTaxonomy.
+- AdminAuditLog.
+- LoginAttempt.
+
+
+12. DATABASE RELATIONSHIPS
+--------------------------
+User
+  -> StudentProfile
+       -> Resume
+       -> Confirmed skills
+       -> Education
+       -> Projects
+
+User + Internship
+  -> SkillMatch
+  -> Roadmap
+  -> SavedInternship
+
+ScrapeSource
+  -> ScrapeJob
+       -> ScrapeJobLog
+
+Admin
+  -> AdminAuditLog
+
+UNIQUE INDEXES PREVENT DUPLICATES FOR
+
+- User email.
+- User/internship match.
+- User/internship roadmap.
+- User/internship saved record.
+- Source/external internship identifier.
+
+
+13. PROFILE COMPLETION
+----------------------
+Profile completion uses seven explicit criteria:
+
+1. Career headline.
+2. About/bio.
+3. Location.
+4. At least one confirmed skill.
+5. Education.
+6. At least one project.
+7. Uploaded resume.
+
+Formula:
+
+Completed criteria / 7 x 100
+
+Examples:
+- 1/7 = 14%.
+- 3/7 = 43%.
+- 5/7 = 71%.
+- 7/7 = 100%.
+
+The frontend displays the percentage, completed count, and a visible checklist.
+
+
+14. RESUME PROCESSING
+---------------------
+1. Student uploads a resume.
+2. Backend confirms PDF or DOCX MIME type.
+3. Backend validates the PDF/DOCX file signature.
+4. Maximum size of 5 MB is enforced.
+5. PDF text is extracted using PDF tools/PyMuPDF.
+6. DOCX text is extracted using Mammoth/python-docx.
+7. Extracted text is sent to the Flask AI service.
+8. Skills are matched against the taxonomy.
+9. Results are returned as suggestions.
+10. Student confirms skills before matching uses them.
+
+If the AI service is unavailable, a deterministic local taxonomy matcher is used.
+When a CV is replaced successfully, the previous stored resume record is deleted.
+
+
+15. EXTRACTED SKILL LABELS
+--------------------------
+The extraction label describes text-match quality, not student proficiency.
+
+EXACT TEXT MATCH
+The canonical skill name appeared directly in the resume.
+
+Example:
+Taxonomy skill: React
+Resume: Developed a dashboard using React.
+
+ALIAS MATCH
+A recognized alternative name appeared.
+
+Example:
+Canonical skill: JavaScript
+Resume: Built applications using JS.
+
+DETECTED MATCH
+A weaker recognized taxonomy relationship was found.
+
+Students must confirm extracted skills before they affect matching.
+
+
+16. AI SERVICE ARCHITECTURE
+---------------------------
+The AI subsystem runs as a separate Python Flask service.
+
+MAIN ENDPOINTS
+
+- Resume extraction.
+- Skill extraction.
+- Internship-skill extraction.
+- Skill normalization.
+- Skill matching.
+- Roadmap recommendation.
+
+MAIN MODULES
+
+- resume_parser.py.
+- skill_extractor.py.
+- matcher.py.
+- roadmap.py.
+- skill_taxonomy.json.
+
+The Node backend manages application data and security. Python handles NLP and
+machine-learning libraries.
+
+
+17. SKILL EXTRACTION
+--------------------
+The extraction system uses:
+
+- A curated canonical skill taxonomy.
+- Aliases for alternative names.
+- Word-boundary matching.
+- Optional spaCy PhraseMatcher processing.
+- Normalization to canonical names.
+
+Examples:
+
+- React.js -> React.
+- JS -> JavaScript.
+- ML -> Machine Learning.
+- RPI -> Raspberry Pi.
+
+Word boundaries reduce false positives caused by matching short skill names inside
+unrelated words.
+
+
+18. SKILL-MATCH FORMULA
+-----------------------
+Final match score:
+
+Exact required-skill coverage x 45%
++ Semantic similarity          x 25%
++ Preferred-skill coverage     x 10%
++ Project relevance            x 10%
++ Skill proficiency            x 10%
+
+EXACT COVERAGE
+Percentage of required skills directly owned by the student.
+
+SEMANTIC SIMILARITY
+Detects related skills even when their names are different.
+
+PREFERRED COVERAGE
+Measures the optional skills owned by the student.
+
+PROJECT RELEVANCE
+Checks whether required skills appear in the student's project experience.
+
+PROFICIENCY
+Uses the reported skill proficiency level.
+
+The score is clamped to the range 0 to 100.
+
+
+19. SEMANTIC MATCHING
+---------------------
+Internly optionally uses Sentence Transformers with all-MiniLM-L6-v2.
+
+Student skill names -> vector embeddings
+Required skills     -> vector embeddings
+Vectors             -> cosine similarity
+Similarity          -> semantic skill pairs
+
+When the model cannot load, Internly uses a deterministic exact-match fallback and
+records the fallback model version instead of presenting fallback output as AI accuracy.
+
+
+20. SKILL-GAP CALCULATION
+-------------------------
+The system identifies:
+
+- Exact matched skills.
+- Semantically matched skills.
+- Missing required skills.
+- Missing preferred skills.
+- Underdeveloped skills.
+
+Example:
+
+Required: React, JavaScript, Git, Node.js
+Student: React, JavaScript, Git
+Exact matches: React, JavaScript, Git
+Missing: Node.js
+
+The result is saved as a SkillMatch document.
+
+When confirmed skills or projects change:
+
+- Existing matches are recalculated.
+- Existing roadmaps are refreshed.
+- Resolved gaps are removed.
+- Newly detected gaps are added.
+
+
+21. ROADMAP GENERATION
+----------------------
+Roadmaps are deterministic and taxonomy-driven.
+
+Each step contains:
+
+- Skill name.
+- Topic.
+- Description.
+- Prerequisites.
+- Estimated hours.
+- Learning resources.
+- Portfolio mini-project.
+- Completion status.
+
+Steps are ordered by prerequisite depth.
+
+Example roadmap:
+
+1. JavaScript fundamentals.
+2. Node.js and asynchronous programming.
+3. Express API development.
+4. Build and test a REST API project.
+
+
+22. ROADMAP SYNCHRONIZATION
+---------------------------
+When a skill gap is recalculated:
+
+- Skills no longer missing are removed.
+- New missing skills are added.
+- Completion status for unchanged skills is preserved.
+- Progress percentage is recalculated.
+- A roadmap with no remaining gaps becomes completed.
+
+This prevents old roadmap recommendations from remaining after the student updates
+their skills or project experience.
+
+
+23. WEB-SCRAPING ARCHITECTURE
+-----------------------------
+Internly uses an adapter-based scraper system.
+
+ScrapeSource configuration
+        -> Scraper factory
+        -> Selected source adapter
+        -> Raw listings
+        -> Normalization
+        -> Internship classification
+        -> Validation
+        -> Deduplication
+        -> Verification
+        -> MongoDB
+
+ADAPTER TYPES
+
+- Static HTML.
+- JavaScript/Puppeteer.
+- Public API.
+- RSS.
+- Greenhouse.
+- Lever.
+- Ashby.
+- SmartRecruiters.
+- LinkedIn.
+- Indeed.
+- Internshala.
+
+The factory selects the implementation using source configuration stored in MongoDB.
+
+
+24. SCRAPER SOURCES
+-------------------
+SUPPORTED OFFICIAL/PUBLIC SOURCES
+
+- Greenhouse Job Board API.
+- Lever public postings API.
+- Ashby public job-board API.
+- Approved RSS feeds.
+- Approved public APIs.
+- Permitted employer career pages.
+- Permitted JavaScript-rendered pages.
+
+COMPLIANCE-GATED SOURCES
+
+- LinkedIn.
+- Indeed.
+- Internshala.
+- SmartRecruiters.
+
+Restricted adapters remain in the system so administrators can see why a source is
+unavailable. They do not bypass access restrictions.
+
+
+25. SCRAPING COMPLIANCE
+-----------------------
+Before a source runs, Internly checks:
+
+- Is the source enabled?
+- Is the integration available?
+- Has robots.txt been reviewed?
+- Does robots.txt permit access?
+- Have the terms of service been reviewed?
+- Are credentials required?
+- Is explicit authorization required?
+- Is the request delay acceptable?
+
+INTERNLY DOES NOT IMPLEMENT
+
+- CAPTCHA bypass.
+- Login or authentication bypass.
+- Anti-bot circumvention.
+- Prohibited portal scraping.
+- Collection from sources explicitly disallowing automation.
+
+Official APIs and employer career pages are preferred.
+
+
+26. SCRAPING DATA FLOW
+----------------------
+1. Administrator starts a scraper.
+2. Source eligibility and compliance are checked.
+3. ScrapeJob is created in MongoDB.
+4. The job is queued using BullMQ.
+5. A worker selects the correct adapter.
+6. Listings are collected page by page.
+7. Every listing is normalized.
+8. Non-internship records are filtered out.
+9. Listing shape and URLs are validated.
+10. Duplicate detection is performed.
+11. Risk verification is performed.
+12. The listing is inserted, updated, flagged, or rejected.
+13. Job progress and logs are persisted.
+14. The admin dashboard polls the job status.
+
+
+27. INTERNSHIP NORMALIZATION
+----------------------------
+Different sources return different field names and structures. The normalizer creates
+one common format:
+
+- Title.
+- Company.
+- Description.
+- Location.
+- Work mode.
+- Duration.
+- Stipend range.
+- Required and preferred skills.
+- Application deadline.
+- Canonical application URL.
+- Source URL.
+- External identifier.
+- Publication date.
+
+It also:
+
+- Removes HTML tags.
+- Decodes HTML entities.
+- Normalizes whitespace.
+- Parses stipend values.
+- Rejects unsafe URLs.
+- Creates a deterministic content hash.
+
+
+28. INTERNSHIP CLASSIFICATION
+-----------------------------
+The classifier prevents full-time jobs from being treated as internships.
+
+It evaluates:
+
+- Job title.
+- Employment type.
+- Department.
+- Description.
+- Internship-specific terms.
+- Exclusion terms for senior/permanent roles.
+
+It can also apply source-level filters for:
+
+- Keywords.
+- Locations.
+- Remote-only roles.
+- Minimum stipend.
+- Internship-only mode.
+- Maximum result count.
+
+
+29. DEDUPLICATION
+-----------------
+Duplicate listings are detected using:
+
+- Source name and external ID.
+- Canonical application URL.
+- Content hash.
+- Normalized title.
+- Company name.
+- Location overlap.
+- Description similarity.
+
+Multiple source references are retained while the most canonical application URL is
+selected.
+
+Preferred source order:
+
+Employer career page
+    > Official ATS page
+    > Portal
+    > Aggregator
+
+
+30. INTERNSHIP VERIFICATION
+---------------------------
+Every listing receives evidence signals, a score, and a status.
+
+POSITIVE SIGNALS
+
+- HTTPS application URL.
+- Official company domain.
+- Complete company and role details.
+- Realistic stipend.
+- Valid deadline.
+- Source/company consistency.
+
+WARNING OR DANGER SIGNALS
+
+- Registration fees or payment requests.
+- Get-rich-quick language.
+- Suspicious or insecure URLs.
+- Unrealistic compensation.
+- Missing company information.
+- Expired deadlines.
+- Inconsistent application domains.
+
+POSSIBLE STATUSES
+
+- Verified.
+- Flagged for manual review.
+- Rejected.
+
+Automated verification supports human review; it is not a guarantee that a listing is safe.
+
+
+31. QUEUES AND SCHEDULING
+-------------------------
+DEVELOPMENT
+
+- node-cron schedules eligible scraping work inside the backend.
+
+PRODUCTION-ORIENTED QUEUE
+
+- BullMQ and Redis support durable queues.
+- Retry attempts.
+- Exponential backoff.
+- Delayed execution.
+- Dedicated workers.
+- Job identifiers.
+- Failure retention and monitoring.
+
+The scraper worker runs separately from the main API server.
+
+
+32. ADMIN SCRAPER DASHBOARD
+---------------------------
+The admin can view:
+
+- Source and adapter names.
+- Source availability.
+- Compliance status.
+- Enabled/disabled status.
+- Connection test results.
+- Current scrape status.
+- Items found, inserted, updated, duplicated, and flagged.
+- Error messages.
+- Detailed scrape logs.
+
+
+33. API DESIGN
+--------------
+Successful response:
+
+{
+  "success": true,
+  "data": {}
+}
+
+Error response:
+
+{
+  "success": false,
+  "error": {
+    "code": "ERROR_CODE",
+    "message": "Readable explanation",
+    "details": {}
+  }
+}
+
+Benefits:
+
+- Predictable frontend behavior.
+- Consistent error handling.
+- Easier debugging.
+- Clear distinction between success data and errors.
+
+
+34. IMPORTANT API GROUPS
+------------------------
+AUTHENTICATION
+
+- Register.
+- Login.
+- Refresh token.
+- Logout.
+- Current user.
+- Forgot and reset password.
+
+STUDENT
+
+- Read/update profile.
+- Read/update confirmed skills.
+- Upload/replace resume.
+- Dashboard.
+- Save/remove internships.
+
+INTERNSHIP
+
+- Search internships.
+- View internship details.
+- Calculate/retrieve match.
+- Generate/retrieve roadmap.
+
+ADMIN
+
+- Dashboard metrics.
+- User management.
+- Flagged listing review.
+- Source management.
+- Scrape jobs and logs.
+- Admin-triggered scraping.
+- Analytics.
+
+
+35. SECURITY MEASURES
+---------------------
+- bcrypt password hashing.
+- JWT access tokens.
+- Hashed refresh tokens.
+- HTTP-only refresh cookies.
+- Strict same-site cookie behavior.
+- Role-based access control.
+- Helmet security headers.
+- CORS allowlist.
+- API rate limiting.
+- Mongo query sanitization.
+- Request body limits.
+- Express Validator request validation.
+- Login lockout.
+- Generic authentication errors.
+- Admin audit logging.
+- Resume type, signature, and size validation.
+- Safe URL checks.
+- Separate student and admin authentication flows.
+
+
+36. TESTING STRATEGY
+--------------------
+BACKEND TEST COVERAGE
+
+- Authentication and authorization.
+- Student/admin role separation.
+- Password policy.
+- Resume skill extraction.
+- Profile completion.
+- Match inference.
+- Roadmap synchronization.
+- Internship normalization and validation.
+- Scam-signal verification.
+- Deduplication.
+- Scraper factory and adapters.
+- Source compliance restrictions.
+- Scrape-job status.
+- Source attribution.
+
+Current backend result: 81 tests passed.
+
+AI TESTING
+
+- Skill extraction.
+- Skill matching.
+- Roadmap behavior.
+
+FRONTEND VALIDATION
+
+- React compilation.
+- Import validation.
+- CSS processing.
+- Vite production bundling.
+
+
+37. CURRENT STRENGTHS
+---------------------
+- Covers the complete student internship-discovery workflow.
+- Provides explainable match components.
+- Requires student confirmation of extracted skills.
+- Automatically synchronizes gap reports and roadmaps.
+- Uses official APIs where available.
+- Includes compliance gates for restricted sources.
+- Tracks scraping jobs and logs.
+- Separates student and administrator access.
+- Supports phones, tablets, laptops, and desktops.
+- Has deterministic fallbacks when AI models are unavailable.
+- Provides automated test coverage.
+
+
+38. CURRENT LIMITATIONS
+-----------------------
+- The semantic model may download on first use.
+- AI inference may require significant memory.
+- Third-party API formats and selectors can change.
+- Live source availability can change.
+- Domain reputation and age checks need approved external providers.
+- Production resume storage needs secure object storage.
+- Malware scanning is not yet integrated.
+- Transactional email delivery is not connected.
+- Two-factor authentication is not implemented.
+- Redis/BullMQ infrastructure must be deployed separately in production.
+- Automated verification cannot guarantee listing safety.
+
+
+39. FUTURE ENHANCEMENTS
+-----------------------
+- Email and push notifications.
+- Application-status tracking.
+- Interview preparation recommendations.
+- Two-factor authentication.
+- OCR for scanned resumes.
+- Secure cloud resume storage.
+- Malware scanning.
+- Additional approved employer integrations.
+- University placement-cell portal.
+- Recruiter accounts.
+- Explainable AI visualizations.
+- Improved semantic models.
+- Skill-demand forecasting.
+- Resume-to-job ranking.
+- Personalized internship alerts.
+- Production monitoring and error tracking.
+
+
+40. RECOMMENDED LIVE DEMONSTRATION
+---------------------------------
+1. Register or log in as a student.
+2. Open the profile editor.
+3. Add personal and academic details.
+4. Upload a PDF or DOCX resume.
+5. Review extracted skill labels.
+6. Confirm selected skills.
+7. Search for internships.
+8. Open a verified internship.
+9. Calculate the match score.
+10. Show exact and missing skills.
+11. Generate a roadmap.
+12. Add a previously missing skill.
+13. Recalculate the gap report.
+14. Show that the roadmap updates automatically.
+15. Log in as an administrator.
+16. Test an internship source.
+17. Trigger an approved scraper.
+18. Show job progress and logs.
+19. Review a flagged internship.
+20. Open the analytics page.
+
+
+41. CONCLUSION
+--------------
+Internly is more than an internship listing portal. It combines:
+
+- Secure student profiles.
+- Verified internship aggregation.
+- Responsible web scraping.
+- Resume-based skill extraction.
+- Explainable skill matching.
+- Skill-gap detection.
+- Personalized learning roadmaps.
+- Administrator moderation and analytics.
+
+The platform helps students answer three important questions:
+
+1. Which internships are relevant and trustworthy?
+2. How well do my current skills match?
+3. What should I learn next to improve my chances?
+

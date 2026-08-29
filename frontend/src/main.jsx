@@ -11,9 +11,10 @@ import './styles.css';
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
 let accessToken = null;
+let refreshPromise = null;
 const workModes = ['All modes', 'remote', 'hybrid', 'onsite'];
 
-async function api(path, options = {}) {
+async function api(path, options = {}, allowRefresh = true) {
   const response = await fetch(`${API_BASE}${path}`, {
     credentials: 'include',
     headers: {
@@ -23,6 +24,15 @@ async function api(path, options = {}) {
     },
     ...options
   });
+
+  if (response.status === 401 && allowRefresh && !path.endsWith('/login') && !path.endsWith('/refresh')) {
+    const refreshPath = window.location.pathname.startsWith('/admin') ? '/admin/refresh' : '/auth/refresh';
+    refreshPromise ||= api(refreshPath, { method: 'POST' }, false)
+      .then(data => { accessToken = data.accessToken; return data; })
+      .finally(() => { refreshPromise = null; });
+    await refreshPromise;
+    return api(path, options, false);
+  }
 
   if (!response.ok) {
     const body = await response.json().catch(() => ({ message: 'Request failed' }));

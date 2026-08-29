@@ -19,6 +19,12 @@ export function getScraperQueue() {
   return queue;
 }
 
+export async function closeScraperQueue() {
+  if (!queue) return;
+  await queue.close();
+  queue = undefined;
+}
+
 /** Enqueues a durable background scrape job. Survives page refreshes, logout, and browser close. */
 export async function enqueueScrapeJob({ scrapeJobId, sourceId, triggeredBy }) {
   return getScraperQueue().add(

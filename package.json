@@ -5,7 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "concurrently \"npm run dev --prefix frontend\" \"npm run dev --prefix backend\"",
-    "install-all": "npm install --prefix frontend && npm install --prefix backend"
+    "install-all": "npm ci --prefix frontend && npm ci --prefix backend",
+    "build": "npm run build --prefix frontend",
+    "test": "npm test --prefix backend && PYTHONPATH=backend/ai_service python3 -m unittest discover backend/ai_service/tests",
+    "check": "npm test && npm run build"
   },
   "dependencies": {
     "concurrently": "^9.2.0"
