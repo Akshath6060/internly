@@ -25,9 +25,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: pip
+          cache-dependency-path: backend/ai_service/requirements.txt
       - run: npm ci
       - run: npm ci --prefix backend
       - run: npm ci --prefix frontend
+      - run: python -m pip install -r backend/ai_service/requirements.txt
       - run: npm test --prefix backend
       - run: PYTHONPATH=backend/ai_service python -m unittest discover backend/ai_service/tests
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
       - run: npm run build --prefix frontend
