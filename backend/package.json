@@ -12,7 +12,7 @@
     "seed:skills": "node scripts/seedSkills.js",
     "seed:sources": "node scripts/seedScrapeSources.js",
     "scrape": "node scripts/runScrapers.js",
-    "test": "node --test tests/**/*.test.js"
+    "test": "node --test"
   },
   "dependencies": {
     "axios": "^1.18.1",
