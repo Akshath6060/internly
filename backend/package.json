@@ -7,7 +7,7 @@
     "start": "node index.js",
     "worker": "node workers/scraperWorker.js",
     "ai-service": "source ai_service/venv/bin/activate && python ai_service/app.py",
-    "dev": "concurrently \"npm start\" \"npm run ai-service\"",
+    "dev": "concurrently \"npm start\" \"npm run ai-service\" \"npm run worker\"",
     "seed:admin": "node scripts/seedAdmin.js",
     "seed:skills": "node scripts/seedSkills.js",
     "seed:sources": "node scripts/seedScrapeSources.js",

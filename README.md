@@ -13,7 +13,7 @@ Automated verification is an aid to human review. A “likely legitimate” resu
 
 ## Setup
 
-Prerequisites: Node.js 20+, Python 3.11+, MongoDB 7+, and optional Redis when a BullMQ production worker is added.
+Prerequisites: Node.js 20+, Python 3.11+, MongoDB 7+, and Redis 7+ for the scraper job queue.
 
 ```bash
 npm install
@@ -32,6 +32,12 @@ Start MongoDB using your platform’s service manager, or:
 
 ```bash
 mongod --dbpath /path/to/mongodb-data
+```
+
+Start Redis using your platform's service manager, or:
+
+```bash
+redis-server
 ```
 
 Seed development taxonomy/resources and disabled source templates:
@@ -53,7 +59,11 @@ Start each service in a separate terminal:
 npm run dev --prefix frontend
 npm start --prefix backend
 source backend/ai_service/venv/bin/activate && python backend/ai_service/app.py
+npm run worker --prefix backend
 ```
+
+Alternatively, `npm run dev` from the repository root starts the frontend, API,
+AI service, and scraper worker together after MongoDB and Redis are running.
 
 The development scraper scheduler runs inside the backend. Production should move jobs to BullMQ/Redis workers; the `BaseScraper` contract and persisted `ScrapeJob` state are queue-ready.
 
