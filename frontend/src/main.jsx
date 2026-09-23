@@ -5,13 +5,14 @@ import {
   Bookmark, Clock3, Wallet, Building2, Check, ChevronRight, X, Upload,
   Plus, Route, TrendingUp,
   CircleCheck, TriangleAlert, RefreshCw, Eye, ExternalLink,
-  GraduationCap, Server, Menu
+  GraduationCap, Menu
 } from 'lucide-react';
 import './styles.css';
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
 let accessToken = null;
 let refreshPromise = null;
+let navigationGuard = null;
 const workModes = ['All modes', 'remote', 'hybrid', 'onsite'];
 
 async function api(path, options = {}, allowRefresh = true) {
@@ -86,22 +87,61 @@ function profileCriteriaFrom(profile = {}) {
   }));
 }
 
+function useDebouncedValue(value, delay = 350) {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(value), delay);
+    return () => window.clearTimeout(timer);
+  }, [value, delay]);
+  return debounced;
+}
+
+function activateCard(event, action) {
+  if (event.target !== event.currentTarget) return;
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    action();
+  }
+}
+
+function Toast({ message, onDismiss }) {
+  useEffect(() => {
+    if (!message) return undefined;
+    const timer = window.setTimeout(onDismiss, 3200);
+    return () => window.clearTimeout(timer);
+  }, [message, onDismiss]);
+  if (!message) return null;
+  return <div className="toast" role="status"><CircleCheck size={17}/><span>{message}</span><button onClick={onDismiss} aria-label="Dismiss notification"><X size={15}/></button></div>;
+}
+
+function ListingSkeletons() {
+  return <>{[0, 1, 2, 3].map(item => <div className="intern-card skeleton-card" key={item} aria-hidden="true">
+    <div className="skeleton skeleton-logo"/><div className="skeleton skeleton-title"/><div className="skeleton skeleton-copy"/><div className="skeleton skeleton-copy short"/><div className="skeleton skeleton-tags"/>
+  </div>)}</>;
+}
+
 function NavButton({ children, active, onClick }) {
   return <button className={active ? 'nav-link active' : 'nav-link'} onClick={onClick}>{children}</button>;
 }
 
 function DiscoverPage() {
-  const [query, setQuery] = useState('');
-  const [location, setLocation] = useState('');
-  const [workMode, setWorkMode] = useState('All modes');
-  const [minimumStipend, setMinimumStipend] = useState('');
-  const [skill, setSkill] = useState('');
+  const initialParams = new URLSearchParams(window.location.search);
+  const [query, setQuery] = useState(initialParams.get('query') || '');
+  const [location, setLocation] = useState(initialParams.get('location') || '');
+  const [workMode, setWorkMode] = useState(initialParams.get('workMode') || 'All modes');
+  const [minimumStipend, setMinimumStipend] = useState(initialParams.get('minimumStipend') || '');
+  const [skill, setSkill] = useState(initialParams.get('skill') || '');
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(Number(initialParams.get('page')) || 1);
   const [result, setResult] = useState({ items: [], pagination: { pages: 1, total: 0 } });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [savedIds, setSavedIds] = useState(new Set());
+  const [toast, setToast] = useState('');
+  const [retryKey, setRetryKey] = useState(0);
+  const debouncedQuery = useDebouncedValue(query);
+  const debouncedLocation = useDebouncedValue(location);
+  const debouncedSkill = useDebouncedValue(skill);
 
   useEffect(() => {
     api('/student/saved-internships')
@@ -112,13 +152,19 @@ function DiscoverPage() {
   useEffect(() => {
     setLoading(true); setError('');
     const params = new URLSearchParams({ page, limit: 12 });
-    if (query.trim()) params.set('query', query.trim());
-    if (location.trim()) params.set('location', location.trim());
+    if (debouncedQuery.trim()) params.set('query', debouncedQuery.trim());
+    if (debouncedLocation.trim()) params.set('location', debouncedLocation.trim());
     if (workMode !== 'All modes') params.set('workMode', workMode);
     if (minimumStipend) params.set('minimumStipend', minimumStipend);
-    if (skill.trim()) params.set('skill', skill.trim().toLowerCase());
-    api(`/internships?${params}`).then(setResult).catch(reason => setError(reason.message)).finally(() => setLoading(false));
-  }, [query, location, workMode, minimumStipend, skill, page]);
+    if (debouncedSkill.trim()) params.set('skill', debouncedSkill.trim().toLowerCase());
+    window.history.replaceState({}, '', `${window.location.pathname}?${params}`);
+    let current = true;
+    api(`/internships?${params}`)
+      .then(data => { if (current) setResult(data); })
+      .catch(reason => { if (current) setError(reason.message); })
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
+  }, [debouncedQuery, debouncedLocation, workMode, minimumStipend, debouncedSkill, page, retryKey]);
 
   const activeFilterCount = [location.trim(), workMode !== 'All modes', minimumStipend, skill.trim()].filter(Boolean).length;
   const clearFilters = () => { setLocation(''); setWorkMode('All modes'); setMinimumStipend(''); setSkill(''); setPage(1); };
@@ -127,8 +173,13 @@ function DiscoverPage() {
     event.stopPropagation();
     const isSaved = savedIds.has(id);
     setSavedIds(current => { const next = new Set(current); isSaved ? next.delete(id) : next.add(id); return next; });
-    try { await api(`/student/saved-internships/${id}`, { method: isSaved ? 'DELETE' : 'POST' }); }
-    catch { setSavedIds(current => { const next = new Set(current); isSaved ? next.add(id) : next.delete(id); return next; }); }
+    try {
+      await api(`/student/saved-internships/${id}`, { method: isSaved ? 'DELETE' : 'POST' });
+      setToast(isSaved ? 'Removed from saved internships' : 'Saved to your shortlist');
+    } catch {
+      setSavedIds(current => { const next = new Set(current); isSaved ? next.add(id) : next.delete(id); return next; });
+      setToast('That change could not be saved. Please try again.');
+    }
   };
 
   const items = result.items || [];
@@ -149,14 +200,20 @@ function DiscoverPage() {
       <label><span>Required skill</span><input value={skill} onChange={e => { setPage(1); setSkill(e.target.value); }} placeholder="e.g. react"/></label>
       <button onClick={clearFilters} disabled={!activeFilterCount}>Clear all</button>
     </div>}
-    <div className="results-summary">
-      <span><ShieldCheck size={15}/>{loading ? 'Checking verified opportunities…' : `${pagination.total} verified ${pagination.total === 1 ? 'opportunity' : 'opportunities'}`}</span>
+    {activeFilterCount > 0 && <div className="active-filters" aria-label="Active filters">
+      {location.trim() && <button onClick={() => { setLocation(''); setPage(1); }}>Location: {location}<X size={12}/></button>}
+      {workMode !== 'All modes' && <button onClick={() => { setWorkMode('All modes'); setPage(1); }}>{workMode}<X size={12}/></button>}
+      {minimumStipend && <button onClick={() => { setMinimumStipend(''); setPage(1); }}>From INR {Number(minimumStipend).toLocaleString('en-IN')}<X size={12}/></button>}
+      {skill.trim() && <button onClick={() => { setSkill(''); setPage(1); }}>Skill: {skill}<X size={12}/></button>}
+    </div>}
+    <div className="results-summary" aria-live="polite">
+      <span><ShieldCheck size={15}/>{loading && items.length ? 'Updating results…' : loading ? 'Checking verified opportunities…' : `${pagination.total} verified ${pagination.total === 1 ? 'opportunity' : 'opportunities'}`}</span>
       {activeFilterCount > 0 && <button onClick={clearFilters}>Clear filters <X size={13}/></button>}
     </div>
-    {error && <div className="empty"><TriangleAlert size={28}/><h3>Couldn’t load listings</h3><p>{error}</p></div>}
-    {!error && <div className="wide-cards">
-      {loading && <div className="empty"><Server size={28}/><h3>Loading verified roles</h3><p>Fetching listings from the API.</p></div>}
-      {!loading && items.map(item => <InternshipCard key={item._id} item={item} saved={savedIds.has(item._id)} onToggleSave={event => toggleSave(item._id, event)}/>)}
+    {error && <div className="empty"><TriangleAlert size={28}/><h3>Couldn’t load listings</h3><p>{error}</p><button className="secondary empty-action" onClick={() => setRetryKey(value => value + 1)}><RefreshCw size={15}/> Try again</button></div>}
+    {!error && <div className={loading && items.length ? 'wide-cards results-updating' : 'wide-cards'} aria-busy={loading}>
+      {loading && !items.length && <ListingSkeletons/>}
+      {items.map(item => <InternshipCard key={item._id} item={item} saved={savedIds.has(item._id)} onToggleSave={event => toggleSave(item._id, event)}/>)}
       {!loading && !items.length && <div className="empty"><Search size={28}/><h3>No matching roles</h3><p>Try a broader search or fewer filters.</p></div>}
     </div>}
     {pagination.pages > 1 && <div className="results-summary">
@@ -164,19 +221,21 @@ function DiscoverPage() {
       <span>Page {pagination.page || page} of {pagination.pages}</span>
       <button className="filter-btn" disabled={page >= pagination.pages} onClick={() => setPage(p => p + 1)}>Next</button>
     </div>}
+    <Toast message={toast} onDismiss={() => setToast('')}/>
   </section>;
 }
 
 function InternshipCard({ item, saved, onToggleSave }) {
-  return <article className="intern-card" onClick={() => go(`/internships/${item._id}`)}>
+  const open = () => go(`/internships/${item._id}`);
+  return <article className="intern-card" onClick={open}>
     <div className="card-top">
       <div className="company-logo" style={{ background: colorFor(item.companyName) }}>{initialsFor(item.companyName)}</div>
       <div className="card-title"><h3>{item.title}</h3><p>{item.companyName} <ShieldCheck size={15}/></p></div>
-      <button className={saved ? 'save saved' : 'save'} onClick={onToggleSave} aria-label="Save internship"><Bookmark size={19}/></button>
+      <button className={saved ? 'save saved' : 'save'} onClick={onToggleSave} aria-label={saved ? 'Remove from saved internships' : 'Save internship'} aria-pressed={saved}><Bookmark size={19}/></button>
     </div>
     <div className="meta"><span><MapPin/>{item.location || 'Location not specified'} · {item.workMode}</span><span><Clock3/>{item.duration || 'Duration not specified'}</span><span><Wallet/>{formatStipend(item.stipend, item.currency)}</span></div>
     <div className="skill-row">{item.requiredSkills.slice(0, 6).map(s => <span key={s}>{s}</span>)}</div>
-    <div className="card-bottom"><span className="posted">Apply by {formatDeadline(item.applicationDeadline)}</span><button className="open"><ChevronRight/></button></div>
+    <div className="card-bottom"><span className="posted">Apply by {formatDeadline(item.applicationDeadline)}</span><button className="open" onClick={event => { event.stopPropagation(); open(); }} aria-label={`View ${item.title}`}><ChevronRight/></button></div>
   </article>;
 }
 
@@ -258,46 +317,64 @@ function InternshipDetailPage({ id }) {
 function SavedPage() {
   const [items, setItems] = useState(null);
   const [error, setError] = useState('');
+  const [toast, setToast] = useState('');
 
   const load = () => api('/student/saved-internships').then(res => setItems(res.items)).catch(reason => setError(reason.message));
   useEffect(() => { load(); }, []);
 
-  const unsave = async internshipId => { await api(`/student/saved-internships/${internshipId}`, { method: 'DELETE' }); load(); };
+  const unsave = async internshipId => {
+    const previous = items;
+    setItems(current => current.filter(entry => entry.internshipId?._id !== internshipId));
+    try {
+      await api(`/student/saved-internships/${internshipId}`, { method: 'DELETE' });
+      setToast('Removed from saved internships');
+    } catch (reason) {
+      setItems(previous);
+      setToast(reason.message || 'Could not remove that internship.');
+    }
+  };
 
   if (error) return <section className="page"><FullState title="Couldn’t load saved internships" text={error}/></section>;
   if (!items) return <section className="page"><FullState title="Loading saved internships" text="Fetching your shortlist."/></section>;
 
+  const validItems = items.filter(entry => entry.internshipId);
   return <section className="page">
     <span className="kicker">YOUR SHORTLIST</span><h1>Saved internships</h1><p className="page-sub">The roles you want to come back to.</p>
     <div className="wide-cards">
-      {items.filter(entry => entry.internshipId).map(entry => {
+      {validItems.map(entry => {
         const item = entry.internshipId;
-        return <article className="intern-card" key={entry._id} onClick={() => go(`/internships/${item._id}`)}>
+        const open = () => go(`/internships/${item._id}`);
+        return <article className="intern-card" key={entry._id} onClick={open}>
           <div className="card-top">
             <div className="company-logo" style={{ background: colorFor(item.companyName) }}>{initialsFor(item.companyName)}</div>
             <div className="card-title"><h3>{item.title}</h3><p>{item.companyName} <ShieldCheck size={15}/></p></div>
             <button className="save saved" onClick={event => { event.stopPropagation(); unsave(item._id); }} aria-label="Remove from saved"><Bookmark size={19}/></button>
           </div>
           <div className="meta"><span><MapPin/>{item.location || 'Location not specified'} · {item.workMode}</span><span><Clock3/>{item.duration || 'Duration not specified'}</span><span><Wallet/>{formatStipend(item.stipend, item.currency)}</span></div>
+          <div className="card-bottom"><span className="posted">Open role details</span><button className="open" onClick={event => { event.stopPropagation(); open(); }} aria-label={`View ${item.title}`}><ChevronRight/></button></div>
         </article>;
       })}
-      {!items.length && <div className="empty"><Bookmark/><h3>No saved internships yet.</h3><p>Explore verified roles and tap the bookmark icon.</p></div>}
+      {!validItems.length && <div className="empty"><Bookmark/><h3>No saved internships yet.</h3><p>Explore verified roles and tap the bookmark icon.</p><button className="primary empty-action" onClick={() => go('/discover')}>Explore internships <ArrowRight size={15}/></button></div>}
     </div>
+    <Toast message={toast} onDismiss={() => setToast('')}/>
   </section>;
 }
 
 function RoadmapViewPage({ internshipId }) {
   const [roadmap, setRoadmap] = useState(null);
   const [error, setError] = useState('');
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
+    setError('');
     api(`/internships/${internshipId}/roadmap`, { method: 'POST' }).then(res => setRoadmap(res.roadmap)).catch(reason => setError(reason.message));
-  }, [internshipId]);
+  }, [internshipId,retryKey]);
 
-  if (error) return <section className="page"><FullState title="Couldn’t build this roadmap" text={error}/></section>;
+  if (error) return <section className="page"><div className="empty"><TriangleAlert/><h3>Couldn’t build this roadmap</h3><p>{error}</p><div className="state-actions"><button className="secondary" onClick={()=>go('/skills')}>Back to skill tools</button><button className="primary" onClick={()=>setRetryKey(value=>value+1)}><RefreshCw size={15}/> Try again</button></div></div></section>;
   if (!roadmap) return <section className="page"><div className="empty"><Route/><h3>Building roadmap</h3><p>Loading recommendations from the API.</p></div></section>;
 
   return <section className="page roadmap-page">
+    <button className="filter-btn roadmap-back" onClick={()=>go('/skills')}>← Back to skill tools</button>
     <div className="roadmap-hero">
       <div><span className="kicker">PERSONALIZED ROADMAP</span><h1>Your path to<br/>{roadmap.targetRole}.</h1><p>Steps are generated from your current skill gaps.</p></div>
       <div className="roadmap-stat"><b>{roadmap.progressPercentage}%</b><span>completed</span><div><i style={{ width: `${roadmap.progressPercentage}%` }}/></div></div>
@@ -322,13 +399,24 @@ function RoadmapViewPage({ internshipId }) {
 }
 
 function go(path) {
+  if (navigationGuard && !navigationGuard(path)) return false;
   window.history.pushState({}, '', path);
   window.dispatchEvent(new PopStateEvent('popstate'));
+  return true;
 }
 
 function Root() {
   const [path, setPath] = useState(window.location.pathname);
   const [session, setSession] = useState({ loading: true, user: null });
+  useEffect(() => {
+    const routeTitles = {
+      '/': 'Internly — Find your next internship',
+      '/login': 'Student sign in | Internly',
+      '/register': 'Create your account | Internly',
+      '/admin/login': 'Admin sign in | Internly'
+    };
+    document.title = routeTitles[path] || 'Internly';
+  }, [path]);
   useEffect(() => {
     const pop = () => setPath(window.location.pathname);
     window.addEventListener('popstate', pop);
@@ -368,7 +456,8 @@ function Root() {
   if (path === '/admin/sources' || path === '/admin/scrapers') return <AdminProtectedRoute session={session}><DashboardShell title="Source management" admin logout={logout}><AdminSources/></DashboardShell></AdminProtectedRoute>;
   if (path === '/admin/analytics') return <AdminProtectedRoute session={session}><DashboardShell title="Analytics" admin logout={logout}><AdminAnalytics/></DashboardShell></AdminProtectedRoute>;
   if (path.startsWith('/admin')) return <AdminProtectedRoute session={session}><AdminDashboard logout={logout}/></AdminProtectedRoute>;
-  return <PublicLanding session={session}/>;
+  if (path === '/') return <PublicLanding session={session}/>;
+  return <StatusPage code="404" title="Page not found" text="The page you’re looking for may have moved or no longer exists." action={() => go(session.user ? (session.user.role === 'student' ? '/dashboard' : '/admin/dashboard') : '/')}/>;
 }
 
 function RedirectForRole({ user }) {
@@ -399,12 +488,37 @@ function PublicOnlyRoute({ session, children }) {
 }
 
 function PublicLanding({ session }) {
-  return <div className="auth-shell landing-shell"><header className="topbar"><button className="brand" onClick={() => go('/')}><span className="brand-mark"><Sparkles size={18}/></span>internly<span>.</span></button><div className="landing-actions">{session.user ? <button className="primary compact" onClick={() => go(session.user.role === 'student' ? '/dashboard' : '/admin/dashboard')}>Dashboard <ArrowRight/></button> : <><button className="admin-login-action" onClick={() => go('/admin/login')}><ShieldCheck size={15}/> Admin login</button><button className="text-action" onClick={() => go('/login')}>Student sign in</button><button className="primary compact" onClick={() => go('/register')}>Create account <ArrowRight/></button></>}</div></header><section className="hero"><div className="eyebrow"><ShieldCheck size={16}/> Risk-scored opportunities, reviewed with care</div><h1>Good internships.<br/><em>Clear growth.</em></h1><p>Build your verified skill profile, compare it with active opportunities, and follow a practical learning roadmap.</p><div className="hero-cta"><button className="primary" onClick={() => go('/register')}>Get started <ArrowRight/></button><button className="secondary hero-secondary" onClick={() => go('/login')}>I already have an account</button></div><div className="trust-row"><span><b>Human review</b> for uncertain listings</span><span><b>Private profiles</b> scoped to your account</span><span><b>Transparent</b> match formulas</span></div></section></div>;
+  const dashboardPath=session.user?.role==='student'?'/dashboard':'/admin/dashboard';
+  const scrollToHow=()=>document.getElementById('how-it-works')?.scrollIntoView({behavior:'smooth'});
+  return <div className="auth-shell landing-shell">
+    <header className="topbar"><button className="brand" onClick={()=>go('/')}><span className="brand-mark"><Sparkles size={18}/></span>internly<span>.</span></button><div className="landing-actions">{session.user?<button className="primary compact" onClick={()=>go(dashboardPath)}>Dashboard <ArrowRight/></button>:<><button className="admin-login-action" onClick={()=>go('/admin/login')}><ShieldCheck size={15}/> Admin login</button><button className="text-action" onClick={()=>go('/login')}>Student sign in</button><button className="primary compact" onClick={()=>go('/register')}>Create account <ArrowRight/></button></>}</div></header>
+    <main>
+      <section className="hero"><div className="eyebrow"><ShieldCheck size={16}/> Risk-scored opportunities, reviewed with care</div><h1>Good internships.<br/><em>Clear growth.</em></h1><p>Build your verified skill profile, compare it with active opportunities, and follow a practical learning roadmap.</p><div className="hero-cta"><button className="primary" onClick={()=>go(session.user?dashboardPath:'/register')}>{session.user?'Open dashboard':'Get started'} <ArrowRight/></button>{!session.user&&<button className="secondary hero-secondary" onClick={()=>go('/login')}>I already have an account</button>}</div><div className="trust-row"><span><b>Human review</b> for uncertain listings</span><span><b>Private profiles</b> scoped to your account</span><span><b>Transparent</b> match formulas</span></div></section>
+      <section className="content-section landing-benefits" aria-labelledby="benefits-title"><div className="section-head"><div><span className="kicker">BUILT FOR BETTER DECISIONS</span><h2 id="benefits-title">Less noise. More direction.</h2><p>Everything you need to move from searching to skill-building with confidence.</p></div><button className="text-action section-link" onClick={scrollToHow}>See how it works <ArrowRight size={16}/></button></div><div className="value-grid">
+        <article className="value-card"><div><ShieldCheck/></div><h3>Review the evidence</h3><p>See only active opportunities that passed automated checks or human review.</p></article>
+        <article className="value-card"><div><TrendingUp/></div><h3>Understand your match</h3><p>Compare confirmed skills with role requirements using an explainable score.</p></article>
+        <article className="value-card"><div><Route/></div><h3>Close the right gaps</h3><p>Turn missing skills into an ordered roadmap with practical learning resources.</p></article>
+      </div></section>
+      <section className="how" id="how-it-works" aria-labelledby="how-title"><span className="kicker">HOW INTERNLY WORKS</span><h2 id="how-title">Three steps from profile to progress.</h2><div className="steps">
+        <article className="step"><span className="step-n">01</span><div className="step-icon"><Upload/></div><h3>Build your profile</h3><p>Add your goals and confirm skills extracted from your resume. You stay in control of what counts.</p></article>
+        <article className="step"><span className="step-n">02</span><div className="step-icon"><Search/></div><h3>Compare opportunities</h3><p>Explore reviewed listings and calculate a transparent match before you invest time applying.</p></article>
+        <article className="step"><span className="step-n">03</span><div className="step-icon"><GraduationCap/></div><h3>Follow a focused plan</h3><p>Use your skill gaps to generate a sequenced roadmap with resources and portfolio projects.</p></article>
+      </div><button className="primary how-cta" onClick={()=>go(session.user?dashboardPath:'/register')}>{session.user?'Continue to dashboard':'Create your free profile'} <ArrowRight/></button></section>
+      <section className="content-section safety-callout"><div className="safety-icon"><ShieldCheck/></div><div><span className="kicker">A SAFER SEARCH, NOT A GUARANTEE</span><h2>Verification should support your judgment.</h2><p>Internly surfaces evidence and routes uncertain listings for review. Always confirm company details and never pay to apply for a role.</p></div></section>
+    </main>
+    <footer><div><button className="brand" onClick={()=>go('/')}><span className="brand-mark"><Sparkles size={18}/></span>internly<span>.</span></button><p>Verified internship discovery and practical skill roadmaps for students.</p></div><div><b>STUDENTS</b><button onClick={()=>go(session.user?dashboardPath:'/register')}>{session.user?'Dashboard':'Create account'}</button><button onClick={()=>go('/login')}>Sign in</button><button onClick={scrollToHow}>How it works</button></div><div><b>OPERATORS</b><button onClick={()=>go('/admin/login')}>Admin access</button></div><div className="footer-note"><ShieldCheck/><span>Verification is decision support, not a guarantee. Never send money or sensitive documents before confirming an employer.</span></div><small>© {new Date().getFullYear()} Internly. Built for thoughtful career decisions.</small></footer>
+  </div>;
 }
 
 function LoginPage({ admin = false, onAuthenticated }) {
   const [form, setForm] = useState({ email: '', password: '', remember: false });
   const [error, setError] = useState('');
+  const [success] = useState(() => {
+    if (admin) return '';
+    const message = sessionStorage.getItem('internly.authNotice') || '';
+    sessionStorage.removeItem('internly.authNotice');
+    return message;
+  });
   const [busy, setBusy] = useState(false);
   const [show, setShow] = useState(false);
   const submit = async event => {
@@ -414,6 +528,7 @@ function LoginPage({ admin = false, onAuthenticated }) {
   };
   return <AuthLayout admin={admin} title={admin ? 'Admin access' : 'Welcome back.'} subtitle={admin ? 'Restricted access for authorized Internly administrators.' : 'Sign in to see your matches and roadmap.'}>
     <form className="auth-form" onSubmit={submit} noValidate>
+      {success && <div className="form-success" role="status"><CircleCheck/>{success}</div>}
       {error && <div className="form-error" role="alert"><TriangleAlert/>{error}</div>}
       <label><span>Email address</span><input type="email" autoComplete="email" required value={form.email} onChange={e => setForm({...form,email:e.target.value})}/></label>
       <label><span>Password</span><div className="password-field"><input type={show ? 'text' : 'password'} autoComplete="current-password" required value={form.password} onChange={e => setForm({...form,password:e.target.value})}/><button type="button" onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'}><Eye/></button></div></label>
@@ -437,7 +552,11 @@ function RegisterPage() {
     if (form.password !== form.confirmPassword) return setError('Passwords do not match.');
     if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/.test(form.password)) return setError('Use 8+ characters with uppercase, lowercase, number, and special character.');
     setBusy(true);
-    try { await api('/auth/register',{method:'POST',body:JSON.stringify({...form,acceptTerms:String(form.acceptTerms)})}); go('/login'); }
+    try {
+      await api('/auth/register',{method:'POST',body:JSON.stringify({...form,acceptTerms:String(form.acceptTerms)})});
+      sessionStorage.setItem('internly.authNotice', 'Account created. Sign in to finish setting up your profile.');
+      go('/login');
+    }
     catch(reason){ setError(reason.message); setBusy(false); }
   };
   return <AuthLayout title="Start with your strengths." subtitle="Create your private student profile in a minute."><form className="auth-form register-form" onSubmit={submit}>
@@ -457,13 +576,25 @@ function AuthLayout({ title, subtitle, children, admin }) {
 }
 
 function ProfilePage() {
-  const [data,setData]=useState(null);const [form,setForm]=useState(null);const [saving,setSaving]=useState(false);const [uploading,setUploading]=useState(false);const [notice,setNotice]=useState('');
+  const [data,setData]=useState(null);const [form,setForm]=useState(null);const [initialForm,setInitialForm]=useState(null);const [saving,setSaving]=useState(false);const [uploading,setUploading]=useState(false);const [notice,setNotice]=useState('');
   const load=()=>api('/student/profile').then(result=>{
     setData(result);
     const p=result.profile||{},u=result.user||{},education=p.education?.[0]||{},project=p.projects?.[0]||{};
-    setForm({fullName:u.fullName||'',phone:u.phone||'',institution:u.institution||education.institution||'',course:u.course||education.course||'',graduationYear:u.graduationYear||education.graduationYear||'',headline:p.headline||'',bio:p.bio||'',location:p.location||'',preferredRoles:(p.preferredRoles||[]).join(', '),preferredLocations:(p.preferredLocations||[]).join(', '),preferredWorkModes:p.preferredWorkModes||[],minimumStipend:p.minimumStipend||'',projectTitle:project.title||'',projectDescription:project.description||'',projectSkills:(project.skills||[]).join(', '),projectUrl:project.url||''});
+    const nextForm={fullName:u.fullName||'',phone:u.phone||'',institution:u.institution||education.institution||'',course:u.course||education.course||'',graduationYear:u.graduationYear||education.graduationYear||'',headline:p.headline||'',bio:p.bio||'',location:p.location||'',preferredRoles:(p.preferredRoles||[]).join(', '),preferredLocations:(p.preferredLocations||[]).join(', '),preferredWorkModes:p.preferredWorkModes||[],minimumStipend:p.minimumStipend||'',projectTitle:project.title||'',projectDescription:project.description||'',projectSkills:(project.skills||[]).join(', '),projectUrl:project.url||''};
+    setForm(nextForm);setInitialForm(nextForm);
   }).catch(reason=>setNotice(reason.message));
   useEffect(()=>{load();},[]);
+  const dirty=Boolean(form&&initialForm&&JSON.stringify(form)!==JSON.stringify(initialForm));
+  useEffect(()=>{
+    const warn=event=>{if(!dirty)return;event.preventDefault();event.returnValue='';};
+    window.addEventListener('beforeunload',warn);
+    return()=>window.removeEventListener('beforeunload',warn);
+  },[dirty]);
+  useEffect(()=>{
+    const guard=()=>window.confirm('Discard your unsaved profile changes?');
+    navigationGuard=dirty?guard:null;
+    return()=>{if(navigationGuard===guard)navigationGuard=null;};
+  },[dirty]);
   const set=(key,value)=>setForm(current=>({...current,[key]:value}));
   const list=value=>value.split(',').map(item=>item.trim()).filter(Boolean);
   const save=async event=>{
@@ -474,6 +605,7 @@ function ProfilePage() {
   };
   const replaceResume=async event=>{
     const file=event.target.files?.[0];if(!file)return;
+    if(dirty&&!window.confirm('Uploading a new CV will reload this page and discard unsaved profile edits. Continue?')){event.target.value='';return;}
     if(!['application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document'].includes(file.type)||file.size>5*1024*1024){setNotice('Choose a PDF or DOCX file up to 5 MB.');event.target.value='';return;}
     setUploading(true);setNotice('');const body=new FormData();body.append('resume',file);
     try{await api('/student/resume',{method:'POST',body});setNotice('CV replaced successfully. Review and confirm the newly extracted skills.');await load();}
@@ -481,6 +613,7 @@ function ProfilePage() {
   };
   if(!form)return <FullState title="Loading your profile" text={notice||'Fetching your saved details.'}/>;
   const resume=data?.profile?.resumeId;
+  const cancel=()=>go('/dashboard');
   return <section className="flow-page profile-editor"><span className="kicker">YOUR PROFILE</span><h1>Keep your details current.</h1><p className="page-sub">Update the information used for recommendations, matching, and your profile completion score.</p>
     {notice&&<div className={notice.includes('successfully')?'upload-feedback success':'upload-feedback'} role="status">{notice}</div>}
     <form onSubmit={save} className="profile-form">
@@ -497,13 +630,13 @@ function ProfilePage() {
         <label><span>Project title</span><input value={form.projectTitle} onChange={e=>set('projectTitle',e.target.value)}/></label><label><span>Project URL</span><input type="url" value={form.projectUrl} onChange={e=>set('projectUrl',e.target.value)} placeholder="https://"/></label><label className="full"><span>Skills used</span><input value={form.projectSkills} onChange={e=>set('projectSkills',e.target.value)} placeholder="React, Node.js, MongoDB"/></label><label className="full"><span>Description</span><textarea value={form.projectDescription} onChange={e=>set('projectDescription',e.target.value)}/></label>
       </div></section>
       <section className="panel cv-panel"><div><h2>CV or resume</h2><p>{resume?.originalFileName?`Current file: ${resume.originalFileName}`:'No CV uploaded yet.'}</p><small>Replacing it removes the previous stored resume record and extracts skills again.</small></div><label className="resume-quick"><input type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={replaceResume}/><Upload/> {uploading?'Replacing CV…':resume?'Replace CV':'Upload CV'}</label></section>
-      <div className="profile-savebar"><button type="button" className="secondary" onClick={()=>go('/dashboard')}>Cancel</button><button className="primary" disabled={saving||uploading}>{saving?'Saving changes…':'Save profile'} <Check size={17}/></button></div>
+      <div className="profile-savebar"><span className={dirty?'unsaved-status active':'unsaved-status'}>{dirty?'Unsaved changes':'All changes saved'}</span><button type="button" className="secondary" onClick={cancel}>Cancel</button><button className="primary" disabled={saving||uploading||!dirty}>{saving?'Saving changes…':'Save profile'} <Check size={17}/></button></div>
     </form>
   </section>;
 }
 
 function StudentDashboard({ logout }) {
-  const [data,setData]=useState(null); const [error,setError]=useState(''); const [uploading,setUploading]=useState(false); const [uploadMessage,setUploadMessage]=useState(''); const [skillInput,setSkillInput]=useState('');
+  const [data,setData]=useState(null); const [error,setError]=useState(''); const [uploading,setUploading]=useState(false); const [skillsBusy,setSkillsBusy]=useState(false); const [uploadMessage,setUploadMessage]=useState(''); const [skillInput,setSkillInput]=useState('');
   const load = () => api('/student/dashboard').then(setData).catch(reason=>setError(reason.message));
   useEffect(() => { load(); }, []);
   const upload = async event => {
@@ -527,7 +660,12 @@ function StudentDashboard({ logout }) {
     } catch(reason){ setUploadMessage(reason.message); }
     finally { setUploading(false); event.target.value = ''; }
   };
-  const saveSkills = async nextSkills => { await api('/student/skills', { method: 'PUT', body: JSON.stringify({ skills: nextSkills }) }); await load(); };
+  const saveSkills = async nextSkills => {
+    setSkillsBusy(true);setUploadMessage('');
+    try{await api('/student/skills',{method:'PUT',body:JSON.stringify({skills:nextSkills})});await load();setUploadMessage('Skills updated successfully.');return true;}
+    catch(reason){setUploadMessage(reason.message||'Could not update your skills.');return false;}
+    finally{setSkillsBusy(false);}
+  };
   if(error)return <DashboardShell title="Student dashboard" logout={logout}><FullState title="Couldn’t load your dashboard" text={error}/></DashboardShell>;
   if(!data)return <DashboardShell title="Student dashboard" logout={logout}><FullState title="Preparing your dashboard" text="Loading your profile, matches, and roadmap."/></DashboardShell>;
   const profile=data.profile||{}, skills=profile.skills||[], resumeSkills=profile.resumeExtractedSkills||[];
@@ -536,11 +674,10 @@ function StudentDashboard({ logout }) {
   const displayedCompletion=Math.round(completedCriteria/completionCriteria.length*100);
   const confirmSkill = skill => saveSkills([...skills.filter(s => s.normalizedName !== skill.normalizedName), { ...skill, source: 'resume' }]);
   const removeSkill = normalizedName => saveSkills(skills.filter(s => s.normalizedName !== normalizedName));
-  const addManualSkill = () => {
+  const addManualSkill = async () => {
     const name = skillInput.trim();
     if (!name || skills.some(s => s.normalizedName === name.toLowerCase())) { setSkillInput(''); return; }
-    saveSkills([...skills, { name, normalizedName: name.toLowerCase(), source: 'manual' }]);
-    setSkillInput('');
+    if(await saveSkills([...skills,{name,normalizedName:name.toLowerCase(),source:'manual'}]))setSkillInput('');
   };
   const openInternship = item => item.internshipId?._id && go(`/internships/${item.internshipId._id}`);
   const openRoadmap = item => item.internshipId?._id && go(`/roadmap/${item.internshipId._id}`);
@@ -554,15 +691,15 @@ function StudentDashboard({ logout }) {
         <div className="panel-head"><div><h2>Profile summary</h2><p>{data.user.course} · {data.user.institution}</p></div><button onClick={() => go('/profile')}>Edit profile</button></div>
         <h3>{profile.headline||'Add a headline that shows your direction.'}</h3>
         <div className="skill-editor">
-          {skills.map(skill=><span key={skill.normalizedName}>{skill.name}<button onClick={() => removeSkill(skill.normalizedName)}><X/></button></span>)}
+          {skills.map(skill=><span key={skill.normalizedName}>{skill.name}<button disabled={skillsBusy} aria-label={`Remove ${skill.name}`} onClick={() => removeSkill(skill.normalizedName)}><X/></button></span>)}
           {!skills.length && <p className="muted-copy">No confirmed skills yet.</p>}
         </div>
-        <div className="add-skill"><input value={skillInput} onChange={e=>setSkillInput(e.target.value)} onKeyDown={e=>e.key==='Enter' && addManualSkill()} placeholder="e.g. TypeScript"/><button onClick={addManualSkill}><Plus/> Add skill</button></div>
+        <div className="add-skill"><input value={skillInput} disabled={skillsBusy} onChange={e=>setSkillInput(e.target.value)} onKeyDown={e=>e.key==='Enter' && addManualSkill()} placeholder="e.g. TypeScript"/><button disabled={skillsBusy||!skillInput.trim()} onClick={addManualSkill}><Plus/> {skillsBusy?'Saving…':'Add skill'}</button></div>
         {resumeSkills.length>0 && <div className="resume-results">
           <small>EXTRACTED FROM RESUME — CONFIRM TO ADD TO YOUR PROFILE</small>
-          <div className="suggestions">{resumeSkills.filter(skill => !skills.some(s => s.normalizedName === skill.normalizedName)).map(skill=><button title="Resume taxonomy match quality, not skill proficiency" onClick={() => confirmSkill(skill)} key={skill.normalizedName}><Plus/> {skill.name} · {extractionMatchLabel(skill.confidenceScore||0)}</button>)}</div>
+          <div className="suggestions">{resumeSkills.filter(skill => !skills.some(s => s.normalizedName === skill.normalizedName)).map(skill=><button disabled={skillsBusy} title="Resume taxonomy match quality, not skill proficiency" onClick={() => confirmSkill(skill)} key={skill.normalizedName}><Plus/> {skill.name} · {extractionMatchLabel(skill.confidenceScore||0)}</button>)}</div>
         </div>}
-        {uploadMessage&&<div className={uploadMessage.includes('processed')?'upload-feedback success':'upload-feedback'} role="status">{uploadMessage}</div>}
+        {uploadMessage&&<div className={/(processed|successfully)/.test(uploadMessage)?'upload-feedback success':'upload-feedback'} role="status">{uploadMessage}</div>}
         <label className="resume-quick"><input type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={upload}/><Upload/> {uploading?'Analyzing resume…':'Upload PDF or DOCX resume'}</label>
       </section>
       <MetricPanel icon={<Sparkles/>} title="Recommended internships" items={data.recommendedInternships} empty="Calculate a match on an internship to see recommendations." onItemClick={openInternship}/>
@@ -572,19 +709,19 @@ function StudentDashboard({ logout }) {
   </DashboardShell>;
 }
 
-function MetricPanel({icon,title,items=[],empty,onItemClick}) { return <section className="panel metric-panel"><div className="panel-head"><div><h2>{title}</h2></div>{icon}</div>{items.length?items.map((item,index)=><div className="dashboard-item" key={item._id||index} style={onItemClick?{cursor:'pointer'}:undefined} onClick={onItemClick?()=>onItemClick(item):undefined}><b>{item.internshipId?.title||item.targetRole||'Internship'}</b><span>{item.matchScore!==undefined?`${item.matchScore}% match`:item.internshipId?.companyName||`${item.progressPercentage||0}% complete`}</span></div>):<p className="muted-copy">{empty}</p>}</section>; }
+function MetricPanel({icon,title,items=[],empty,onItemClick}) { return <section className="panel metric-panel"><div className="panel-head"><div><h2>{title}</h2></div>{icon}</div>{items.length?items.map((item,index)=>{const open=onItemClick?()=>onItemClick(item):null;return <div className={open?'dashboard-item interactive':'dashboard-item'} role={open?'link':undefined} tabIndex={open?0:undefined} key={item._id||index} onClick={open||undefined} onKeyDown={open?event=>activateCard(event,open):undefined}><b>{item.internshipId?.title||item.targetRole||'Internship'}</b><span>{item.matchScore!==undefined?`${item.matchScore}% match`:item.internshipId?.companyName||`${item.progressPercentage||0}% complete`}</span>{open&&<ChevronRight size={15}/>}</div>}):<p className="muted-copy">{empty}</p>}</section>; }
 
 function SkillTools() {
-  const [tab,setTab]=useState('profile'); const [data,setData]=useState(null); const [error,setError]=useState(''); const [input,setInput]=useState(''); const [buildingRoadmap,setBuildingRoadmap]=useState(''); const [notice,setNotice]=useState('');
+  const [tab,setTab]=useState('profile'); const [data,setData]=useState(null); const [error,setError]=useState(''); const [input,setInput]=useState(''); const [skillsBusy,setSkillsBusy]=useState(false); const [buildingRoadmap,setBuildingRoadmap]=useState(''); const [notice,setNotice]=useState('');
   const load=()=>api('/student/dashboard').then(setData).catch(reason=>setError(reason.message));
   useEffect(()=>{load();},[]);
-  const saveSkills=async skills=>{await api('/student/skills',{method:'PUT',body:JSON.stringify({skills})});await load();};
+  const saveSkills=async skills=>{setSkillsBusy(true);setNotice('');try{await api('/student/skills',{method:'PUT',body:JSON.stringify({skills})});await load();setNotice('Skills updated successfully.');return true;}catch(reason){setNotice(reason.message||'Could not update your skills.');return false;}finally{setSkillsBusy(false);}};
   if(error)return <FullState title="Couldn’t load skill tools" text={error}/>;
   if(!data)return <FullState title="Loading skill tools" text="Fetching your profile, gap reports, and roadmaps."/>;
   const profile=data.profile||{},skills=profile.skills||[],resumeSkills=profile.resumeExtractedSkills||[];
   const gapReports=(data.recommendedInternships||[]).filter(item=>item.internshipId);
   const roadmaps=(data.roadmaps||[]).filter(item=>item.internshipId);
-  const add=()=>{const name=input.trim();if(!name)return;saveSkills([...skills,{name,normalizedName:name.toLowerCase(),source:'manual'}]);setInput('');};
+  const add=async()=>{const name=input.trim();if(!name||skills.some(skill=>skill.normalizedName===name.toLowerCase()))return;if(await saveSkills([...skills,{name,normalizedName:name.toLowerCase(),source:'manual'}]))setInput('');};
   const createRoadmap=async item=>{
     const internshipId=item.internshipId?._id;
     if(!internshipId)return;
@@ -596,12 +733,12 @@ function SkillTools() {
   return <section className="flow-page"><span className="kicker">SKILL TOOLS</span><h1>Turn gaps into a plan.</h1><p className="page-sub">Confirm your skills, understand each match, and follow sequenced learning steps.</p>
     <div className="tool-tabs"><button className={tab==='profile'?'active':''} onClick={()=>setTab('profile')}>Skill profile</button><button className={tab==='gaps'?'active':''} onClick={()=>setTab('gaps')}>Gap report</button><button className={tab==='roadmap'?'active':''} onClick={()=>setTab('roadmap')}>Roadmap</button></div>
     {notice&&<div className={notice.includes('successfully')?'upload-feedback success':'upload-feedback'} role="status">{notice}</div>}
-    {tab==='profile'&&<div className="panel"><div className="panel-head"><div><h2>Confirmed skills</h2><p>Only confirmed skills are used for matching.</p></div><span className="completion">{skills.length} skills</span></div><div className="skill-editor">{skills.map(skill=><span key={skill.normalizedName}>{skill.name}<button onClick={()=>saveSkills(skills.filter(item=>item.normalizedName!==skill.normalizedName))}><X/></button></span>)}</div><div className="add-skill"><input value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>e.key==='Enter'&&add()} placeholder="Add a skill"/><button onClick={add}><Plus/> Add</button></div>{resumeSkills.length>0&&<div className="resume-results"><small>EXTRACTED FROM RESUME — LABELS SHOW TEXT-MATCH QUALITY, NOT PROFICIENCY</small><div className="candidate-skills">{resumeSkills.map(skill=><button title="Resume taxonomy match quality, not skill proficiency" key={skill.normalizedName} disabled={skills.some(item=>item.normalizedName===skill.normalizedName)} onClick={()=>saveSkills([...skills,{...skill,source:'resume'}])}><Plus/> {skill.name} · {extractionMatchLabel(skill.confidenceScore||0)}</button>)}</div></div>}</div>}
+    {tab==='profile'&&<div className="panel"><div className="panel-head"><div><h2>Confirmed skills</h2><p>Only confirmed skills are used for matching.</p></div><span className="completion">{skills.length} skills</span></div><div className="skill-editor">{skills.map(skill=><span key={skill.normalizedName}>{skill.name}<button disabled={skillsBusy} aria-label={`Remove ${skill.name}`} onClick={()=>saveSkills(skills.filter(item=>item.normalizedName!==skill.normalizedName))}><X/></button></span>)}</div><div className="add-skill"><input value={input} disabled={skillsBusy} onChange={e=>setInput(e.target.value)} onKeyDown={e=>e.key==='Enter'&&add()} placeholder="Add a skill"/><button disabled={skillsBusy||!input.trim()} onClick={add}><Plus/> {skillsBusy?'Saving…':'Add'}</button></div>{resumeSkills.length>0&&<div className="resume-results"><small>EXTRACTED FROM RESUME — LABELS SHOW TEXT-MATCH QUALITY, NOT PROFICIENCY</small><div className="candidate-skills">{resumeSkills.map(skill=><button title="Resume taxonomy match quality, not skill proficiency" key={skill.normalizedName} disabled={skillsBusy||skills.some(item=>item.normalizedName===skill.normalizedName)} onClick={()=>saveSkills([...skills,{...skill,source:'resume'}])}><Plus/> {skill.name} · {extractionMatchLabel(skill.confidenceScore||0)}</button>)}</div></div>}</div>}
     {tab==='gaps'&&<div className="tool-list">{gapReports.map(item=>{
       const hasGaps=(item.missingSkills?.length||0)+(item.underdevelopedSkills?.length||0)>0;
       return <article className="panel gap-card" key={item._id}><div className="gap-score">{item.matchScore}%</div><div><h3>{item.internshipId.title}</h3><p>{item.internshipId.companyName}</p><div className="gap-columns"><span><b>Missing</b>{item.missingSkills?.join(', ')||'None'}</span><span><b>Underdeveloped</b>{item.underdevelopedSkills?.join(', ')||'None'}</span></div><div className="gap-actions"><button className="secondary" onClick={()=>go(`/internships/${item.internshipId._id}`)}>View internship</button>{hasGaps?<button className="primary" disabled={buildingRoadmap===item._id} onClick={()=>createRoadmap(item)}>{buildingRoadmap===item._id?'Generating…':'Generate roadmap'} <Route size={15}/></button>:<span className="gap-complete"><CircleCheck size={15}/> No roadmap needed</span>}</div></div></article>;
     })}{!gapReports.length&&<div className="empty"><Sparkles/><h3>No gap reports yet</h3><p>Open a verified internship and calculate your match.</p><button className="primary" onClick={()=>go('/discover')}>Search internships <ArrowRight/></button></div>}</div>}
-    {tab==='roadmap'&&<div className="tool-list">{roadmaps.map(item=><article className="panel roadmap-summary" key={item._id} onClick={()=>go(`/roadmap/${item.internshipId._id}`)}><Route/><div><h3>{item.targetRole}</h3><p>{item.estimatedDuration} · {item.missingSkills?.join(', ')}</p><div className="progress-line"><i style={{width:`${item.progressPercentage||0}%`}}/></div></div><b>{item.progressPercentage||0}%</b></article>)}{!roadmaps.length&&<div className="empty"><Route/><h3>No roadmaps yet</h3><p>Open the Gap report tab and generate one for a role with missing skills.</p></div>}</div>}
+    {tab==='roadmap'&&<div className="tool-list">{roadmaps.map(item=>{const open=()=>go(`/roadmap/${item.internshipId._id}`);return <article className="panel roadmap-summary" role="link" tabIndex="0" aria-label={`Open roadmap for ${item.targetRole}`} key={item._id} onClick={open} onKeyDown={event=>activateCard(event,open)}><Route/><div><h3>{item.targetRole}</h3><p>{item.estimatedDuration} · {item.missingSkills?.join(', ')}</p><div className="progress-line"><i style={{width:`${item.progressPercentage||0}%`}}/></div></div><b>{item.progressPercentage||0}%</b></article>})}{!roadmaps.length&&<div className="empty"><Route/><h3>No roadmaps yet</h3><p>Open the Gap report tab and generate one for a role with missing skills.</p><button className="secondary empty-action" onClick={()=>setTab('gaps')}>View gap reports <ArrowRight size={15}/></button></div>}</div>}
   </section>;
 }
 
@@ -867,6 +1004,15 @@ function AdminDashboard({ logout }) {
 function DashboardShell({title,logout,admin,children}) {
   const path = window.location.pathname;
   const [navigationOpen, setNavigationOpen] = useState(false);
+  useEffect(() => {
+    document.title = `${title} | Internly`;
+  }, [title]);
+  useEffect(() => {
+    if (!navigationOpen) return undefined;
+    const closeOnEscape = event => { if (event.key === 'Escape') setNavigationOpen(false); };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [navigationOpen]);
   const navigate = destination => {
     setNavigationOpen(false);
     go(destination);
@@ -887,6 +1033,7 @@ function DashboardShell({title,logout,admin,children}) {
       </nav>}
       <div className="header-actions"><button className="text-action" onClick={logout}>Sign out</button><button className="menu" type="button" aria-label="Toggle navigation" aria-expanded={navigationOpen} onClick={() => setNavigationOpen(open => !open)}><Menu size={19}/></button></div>
     </header>
+    {navigationOpen && <button className="nav-backdrop" aria-label="Close navigation" onClick={() => setNavigationOpen(false)}/>}
     <main className="page dashboard-page">{children}</main>
   </div>;
 }
